@@ -178,6 +178,7 @@ table.st tr.zero td{color:#a3aeab}
 table.st .c-d{color:#047857}table.st .c-p{color:#1d4ed8}table.st .c-x{color:#9aa5a2}
 table.st tr.zero td.c-d,table.st tr.zero td.c-p{color:#a3aeab}
 .mwrap{display:flex;flex-direction:column;gap:6px}
+input.numin{text-align:right;font-variant-numeric:tabular-nums}
 .dl{display:grid;grid-template-columns:120px 1fr;gap:10px 14px;font-size:14px}
 .dl-l{color:var(--muted);font-size:12.5px;padding-top:2px}
 .dl-v{min-width:0}
@@ -725,6 +726,32 @@ async function deleteRow(table, id){
    ========================================================= */
 // 팝업 바깥(회색 부분)을 "눌렀다가 바깥에서 뗄 때"만 닫음.
 // 팝업 안에서 누른 채 바깥으로 끌고 나가서 떼면 닫히지 않음 (글자 드래그 선택 중 닫힘 방지)
+// ---- 숫자 칸: 입력하는 동안 1,000 단위로 쉼표를 붙임 (저장할 때는 쉼표를 빼고 숫자로)
+function commaFormat(str, decimal){
+  let t = String(str ?? "").replace(decimal ? /[^0-9.]/g : /[^0-9]/g, "");
+  if(decimal){ const i = t.indexOf("."); if(i >= 0) t = t.slice(0, i+1) + t.slice(i+1).replace(/\./g, ""); }
+  if(t === "") return "";
+  let [a, b] = t.split(".");
+  a = a.replace(/^0+(?=\d)/, "").replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return b !== undefined ? a + "." + b : a;
+}
+const numOf = v => { const t = String(v ?? "").replace(/,/g, "").trim(); return t === "" ? null : Number(t); };
+function numInput(attrs, decimal){
+  const i = el("input", {...attrs, type:"text", inputmode: decimal ? "decimal" : "numeric", autocomplete:"off"});
+  i.classList.add("numin");
+  i.addEventListener("input", ()=>{
+    const pos = i.selectionStart ?? i.value.length;
+    const keep = i.value.slice(0, pos).replace(decimal ? /[^0-9.]/g : /[^0-9]/g, "").length;   // 커서 앞 숫자 개수
+    const out = commaFormat(i.value, decimal);
+    if(out === i.value) return;
+    i.value = out;
+    let c = 0, k = 0;
+    while(c < out.length && k < keep){ if(/[0-9.]/.test(out[c])) k++; c++; }
+    try{ i.setSelectionRange(c, c); }catch(e){}
+  });
+  i.setNum = n => { i.value = (n === null || n === undefined || n === "") ? "" : commaFormat(String(n), decimal); };
+  return i;
+}
 function closeOnOutside(ov){
   let startedOutside = false;
   ov.addEventListener("pointerdown", e=>{ startedOutside = (e.target === ov); });
@@ -879,13 +906,13 @@ function openForm(title, fields, init, onSave, onDelete){
       function addRow(it){
         it = it || {};
         const name = el("input",{placeholder:"예: 강사비"}); name.value = it.name||"";
-        const price = el("input",{type:"number",min:"0",step:"1",placeholder:"단가(원)"}); price.value = it.price ?? "";
-        const qty = el("input",{type:"number",min:"0",step:"any",placeholder:"수량"}); qty.value = it.qty ?? "";
+        const price = numInput({placeholder:"단가(원)"}); price.setNum(it.price);
+        const qty = numInput({placeholder:"수량"}, true); qty.setNum(it.qty);
         const unit = el("input",{placeholder:"명·식·회"}); unit.value = it.unit||"";
         const amt = el("td",{class:"num"});
         const tr = el("tr",null, el("td",null,name), el("td",null,price), el("td",null,qty), el("td",null,unit), amt,
           el("td",null, el("button",{type:"button",class:"btn sm danger",title:"이 줄 삭제",onclick:()=>{ tr.remove(); recalc(); }},"×")));
-        tr._get = () => ({name:name.value.trim(), price:price.value===""?null:Number(price.value), qty:qty.value===""?null:Number(qty.value), unit:unit.value.trim()});
+        tr._get = () => ({name:name.value.trim(), price:numOf(price.value), qty:numOf(qty.value), unit:unit.value.trim()});
         tr._amt = amt;
         body.append(tr); recalc();
       }
@@ -894,8 +921,13 @@ function openForm(title, fields, init, onSave, onDelete){
       inp._sumLine = sumLine;
       (Array.isArray(v) && v.length ? v : [{},{},{}]).forEach(addRow);
     }else{
-      inp = el("input",{type:f.type||"text", min:f.type==="number"?"0":null, step:f.step||null, placeholder:f.ph||null});
-      inp.value = f.type==="time" ? hm(v) : v;
+      if(f.type==="number"){
+        inp = numInput({placeholder:f.ph||null}, f.step==="any");
+        inp.setNum(v);
+      }else{
+        inp = el("input",{type:f.type||"text", placeholder:f.ph||null});
+        inp.value = f.type==="time" ? hm(v) : v;
+      }
       if(f.list){
         const id = "dl_"+f.k+"_"+Date.now();
         inp.setAttribute("list", id); inp.style.flex = "1";
@@ -938,7 +970,10 @@ function openForm(title, fields, init, onSave, onDelete){
         if(!p){ errBox.textContent = `'${f.label}'을(를) 20270707처럼 숫자 8자리로 입력하세요.`; inputs[f.k].focus(); return; }
         v = p;
       }
-      if(f.type==="number") v = v==="" ? null : Number(v);
+      if(f.type==="number"){
+        v = numOf(v);
+        if(v !== null && isNaN(v)){ errBox.textContent = `'${f.label}'에는 숫자만 입력하세요.`; inputs[f.k].focus(); return; }
+      }
       else if(v==="") v = null;
       vals[f.k] = v;
     }
@@ -1031,7 +1066,7 @@ function scheduleFields(init){
       change:inp=>{
         const names = inp.daycares._active();   // 취소한 곳은 합계에서 뺌
         const known = names.map(n=>S.options.find(o=>o.kind==="daycare"&&o.name===n)).filter(o=>o && o.children!=null);
-        inp.children.value = known.length ? known.reduce((a,o)=>a+(+o.children||0),0) : "";
+        inp.children.setNum(known.length ? known.reduce((a,o)=>a+(+o.children||0),0) : "");
         const miss = names.length - known.length;
         inp.children.title = miss ? `아동 수가 입력되지 않은 곳 ${miss}곳은 합계에서 빠졌습니다` : "";
         inp._childNote.textContent = miss ? ` · 아동 수 미입력 ${miss}곳 제외` : "";
@@ -1567,10 +1602,11 @@ function viewSettings(){
     const addInputs = fields.map(f=>{
       let x;
       if(f.type==="select") x = el("select",null, f.options.map(r=>el("option",{value:r},r)));
-      else x = el("input",{type:f.type==="number"?"number":"text",min:f.type==="number"?"0":null,placeholder:f.ph,style:f.w?`flex:0 0 ${f.w}px;width:${f.w}px`:null});
+      else if(f.type==="number") x = numInput({placeholder:f.ph,style:f.w?`flex:0 0 ${f.w}px;width:${f.w}px`:null});
+      else x = el("input",{type:"text",placeholder:f.ph,style:f.w?`flex:0 0 ${f.w}px;width:${f.w}px`:null});
       ins[f.k] = x; return x;
     });
-    const pick = src => { const r={kind}; fields.forEach(f=>{ let v=src[f.k]; if(typeof v==="string") v=v.trim(); r[f.k] = f.type==="number" ? (v===""||v==null?null:Number(v)) : (v||null); }); return r; };
+    const pick = src => { const r={kind}; fields.forEach(f=>{ let v=src[f.k]; if(typeof v==="string") v=v.trim(); r[f.k] = f.type==="number" ? numOf(v) : (v||null); }); return r; };
     const add = async()=>{
       const row = pick(Object.fromEntries(fields.map(f=>[f.k, ins[f.k].value])));
       if(!row.name) return ins.name.focus();
@@ -1661,7 +1697,7 @@ function programFields(){
       onInput:inp=>{
         const items = inp.cost_items._items();
         const per = items.reduce((a,i)=>a+(i.price||0)*(i.qty||0),0);
-        const cap = Number(inp.capacity.value)||0, ses = Number(inp.sessions.value)||0;
+        const cap = numOf(inp.capacity.value)||0, ses = numOf(inp.sessions.value)||0;
         inp.cost_items._sumLine.textContent = `1회당 ${won(per)}` + (cap?` · 1인당 ${won(Math.round(per/cap))}`:"") + (ses?` · 총 ${won(per*ses)} (${ses}회)`:"");
       }},
     {k:"place_status",label:"장소",type:"select",options:PLACE_STATUS,def:"확정",req:true},
