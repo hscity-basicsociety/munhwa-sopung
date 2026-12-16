@@ -723,6 +723,14 @@ async function deleteRow(table, id){
 /* =========================================================
    모달 (입력 양식 / 확인)
    ========================================================= */
+// 팝업 바깥(회색 부분)을 "눌렀다가 바깥에서 뗄 때"만 닫음.
+// 팝업 안에서 누른 채 바깥으로 끌고 나가서 떼면 닫히지 않음 (글자 드래그 선택 중 닫힘 방지)
+function closeOnOutside(ov){
+  let startedOutside = false;
+  ov.addEventListener("pointerdown", e=>{ startedOutside = (e.target === ov); });
+  ov.addEventListener("click", e=>{ if(e.target === ov && startedOutside) closeModal(); startedOutside = false; });
+  return ov;
+}
 function closeModal(){ document.getElementById("modalRoot").replaceChildren(); }
 function openForm(title, fields, init, onSave, onDelete){
   init = init || {};
@@ -949,7 +957,7 @@ function openForm(title, fields, init, onSave, onDelete){
     saveBtn);
   const wrap = el("div",{class:"modal"}, el("h2",null,title), form, errBox, foot);
   form.append(); // keep
-  const ov = el("div",{class:"ov",onclick:e=>{ if(e.target===ov) closeModal(); }}, wrap);
+  const ov = closeOnOutside(el("div",{class:"ov"}, wrap));
   // 저장 버튼이 form 밖에 있으므로 연결
   saveBtn.setAttribute("form","mform"); form.id = "mform";
   document.getElementById("modalRoot").replaceChildren(ov);
@@ -1067,7 +1075,7 @@ function showScheduleDetail(s){
     el("div",{class:"mfoot"}, el("div",{class:"spacer"}),
       el("button",{class:"btn",onclick:closeModal},"닫기"),
       el("button",{class:"btn pri",onclick:()=>{ closeModal(); editSchedule(s); }},"수정")));
-  const ov = el("div",{class:"ov",onclick:e=>{ if(e.target===ov) closeModal(); }}, box);
+  const ov = closeOnOutside(el("div",{class:"ov"}, box));
   document.getElementById("modalRoot").replaceChildren(ov);
 }
 function editSchedule(s, presetDate){
