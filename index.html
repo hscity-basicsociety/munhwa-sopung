@@ -16,8 +16,9 @@
   - budget_plan  예산 편성: category(비목, 중복 불가), amount(편성액), sort(순서)
   - expenses     지출 내역: date, category, description, amount, status(예정/지출완료), memo
   - options      목록 관리: kind('program' | 'daycare'), name  ※ (kind, name) 중복 불가
-                 program → places(jsonb [{name:장소명, address:주소}]), target(연간 계획 횟수)
-                 daycare → dtype(어린이집/가정), region(권역), children(아동 수)
+                 program → places(jsonb [{name:장소명, address:주소, manager:담당자, phone:전화번호}]), target(연간 계획 횟수)
+                 daycare → dtype(어린이집/가정), region(권역), children(아동 수), phone(전화번호)
+                 공통 → sort(목록 순서, 작은 것부터)  ※ phone·sort 칸은 2026. 12. 16. 추가
   - plan_programs 기획: name, status(검토중/확정/보류), institution, category, capacity, sessions,
                  cost_items(jsonb [{name,price,qty,unit}]), place_status(확정/섭외 필요), place, venue, memo
   - venues       대관 장소: name, status, region, address, capacity, fee, fee_note, contact, parking, memo
@@ -178,6 +179,31 @@ table.st tr.zero td{color:#a3aeab}
 table.st .c-d{color:#047857}table.st .c-p{color:#1d4ed8}table.st .c-x{color:#9aa5a2}
 table.st tr.zero td.c-d,table.st tr.zero td.c-p{color:#a3aeab}
 .mwrap{display:flex;flex-direction:column;gap:6px}
+.srow.multi-col{align-items:flex-start;padding:6px 0;border-bottom:1px dashed var(--line)}
+.srow.multi-col .sidx{padding-top:24px}
+.srow.multi-col>.btn{margin-top:20px}
+.sgrid{flex:1;min-width:0;display:grid;grid-template-columns:1fr 1.4fr;gap:6px 8px}
+.form .sgrid label.sg{display:flex;flex-direction:column;gap:2px;font-size:11.5px;color:var(--muted)}
+.sgrid input{width:100%}
+.mv{display:inline-flex;gap:2px;flex:0 0 auto}
+.mv .btn{padding:2px 6px;font-size:11px;line-height:1.2}
+.mv .btn[disabled]{opacity:.3;cursor:default}
+.mv.col{flex-direction:column;margin-top:20px}
+.ctbar{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.ctsearch{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.ctq{position:relative;flex:1 1 360px;display:flex;align-items:center}
+.ctq .ico{position:absolute;left:11px;font-size:14px;opacity:.6;pointer-events:none}
+.ctq input{width:100%;padding:10px 34px 10px 34px;font-size:15px;border-width:1.5px}
+.ctq input::-webkit-search-cancel-button{display:none}
+.ctq .clr{position:absolute;right:6px;border:none;background:none;font-size:18px;color:var(--muted);cursor:pointer;padding:2px 6px}
+.ctsearch select{width:auto}
+.ctres{font-weight:600;color:var(--pri)}
+.ctgrp{margin-bottom:14px}
+.ctgrp:last-child{margin-bottom:0}
+.ctgh{display:flex;gap:8px;align-items:center;padding:4px 0 6px;font-weight:600}
+a.tel{color:var(--pri);font-weight:600;text-decoration:none;white-space:nowrap}
+a.tel:hover{text-decoration:underline}
+.cline{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
 input.numin{text-align:right;font-variant-numeric:tabular-nums}
 .dl{display:grid;grid-template-columns:120px 1fr;gap:10px 14px;font-size:14px}
 .dl-l{color:var(--muted);font-size:12.5px;padding-top:2px}
@@ -323,6 +349,7 @@ input.numin{text-align:right;font-variant-numeric:tabular-nums}
   .itbl td:nth-child(5)::before{content:"금액 ";color:var(--muted);font-size:12px}
   .itbl td:nth-child(6){text-align:right}
   .multi{grid-template-columns:1fr}
+  .sgrid{grid-template-columns:1fr}
   .dl{grid-template-columns:1fr;gap:2px}
   .dl-l{padding-top:8px}
 }
@@ -359,6 +386,7 @@ input.numin{text-align:right;font-variant-numeric:tabular-nums}
     <button data-tab="schedule">일정</button>
     <button data-tab="budget">예산</button>
     <button data-tab="settings">목록 관리</button>
+    <button data-tab="contacts">비상연락망</button>
     <button data-tab="plan">기획</button>
   </nav>
   <main id="main"><div class="loading">불러오는 중…</div></main>
@@ -558,7 +586,7 @@ function demoData(){
                  ["환경 교실",["기관4 교육실","기관4 야외 정원"]],["신나는 체육",["기관5 체육관","기관3 다목적실"]],
                  ["단체공연 관람①",["동탄 공연장(예시)"]],["단체공연 관람②",["병점 문화홀(예시)"]]];
   const TARGET = {"AI 놀이 체험":30,"역사 탐험대":30,"미술 놀이터":30,"환경 교실":30,"신나는 체육":30,"단체공연 관람①":1,"단체공연 관람②":1};
-  PROGS.forEach(([n,pl])=>options.push({id:++id,kind:"program",name:n,places:pl.map(x=>({name:x,address:ADDR[x]||""})),target:TARGET[n],region:null,children:null}));
+  PROGS.forEach(([n,pl],pi)=>options.push({id:++id,kind:"program",name:n,places:pl.map((x,j)=>({name:x,address:ADDR[x]||"",manager:`담당자${pi+1}-${j+1}`,phone:`010-0000-${String(1000+pi*10+j)}`})),target:TARGET[n],region:null,children:null}));
   const progOf = key => PROGS[+key.replace("기관","")-1];
   const turn = {};   // 같은 프로그램이 여러 장소를 번갈아 쓰도록
   const nextPlace = key => { const pl = progOf(key)[1]; turn[key] = (turn[key]||0); return pl[turn[key]++ % pl.length]; };
@@ -566,7 +594,7 @@ function demoData(){
               ["어린이집 D","효행",18],["어린이집 E","효행",17],["효행 가정①","효행",4],
               ["어린이집 F","병점",19],["어린이집 G","병점",20],
               ["어린이집 H","동탄",22],["어린이집 I","동탄",20],["어린이집 J","동탄",23],["동탄 가정①","동탄",3]];
-  dc.forEach(([n,r,c])=>options.push({id:++id,kind:"daycare",name:n,dtype:/가정/.test(n)?"가정":"어린이집",region:r,places:null,children:c}));
+  dc.forEach(([n,r,c],k)=>options.push({id:++id,kind:"daycare",name:n,dtype:/가정/.test(n)?"가정":"어린이집",region:r,places:null,children:c,phone:`031-000-${String(2000+k)}`}));
   options.forEach(o=>{o.updated_by=by;o.updated_at=now;});
 
   const regOf = n => (dc.find(x=>x[0]===n)||[])[1];
@@ -653,6 +681,7 @@ const placeAddr = x => typeof x==="string" ? "" : ((x && x.address) || "");
 const placeObjs = name => { const o = S.options.find(o=>o.kind==="program" && o.name===name); return o && Array.isArray(o.places) ? o.places : []; };
 const placesOf = name => placeObjs(name).map(placeName).filter(Boolean);
 const addressOf = (prog, place) => placeAddr(placeObjs(prog).find(x=>placeName(x)===place));
+const placeInfo = (prog, place) => { const x = placeObjs(prog).find(y=>placeName(y)===place); return (x && typeof x === "object") ? x : {}; };
 // 장소 고르는 칸을 그 프로그램의 장소 목록으로 다시 채움 (장소가 하나뿐이면 자동 선택)
 function fillPlaces(sel, list, cur){
   const opts = list.slice(); if(cur && !opts.includes(cur)) opts.push(cur);
@@ -703,6 +732,42 @@ function initialMonth(){
   return (up ? up.date : t).slice(0,7);
 }
 
+// 목록(프로그램·어린이집) 순서: sort 칸이 작은 것부터. 어린이집은 권역별로 묶은 뒤 그 안에서 순서대로
+const ordKey = o => (o.sort != null ? +o.sort : 1e6 + (+o.id||0));
+function sortOptions(){
+  const ri = o => { const i = REGIONS.indexOf(o.region); return i < 0 ? 99 : i; };
+  S.options.sort((a,b)=> String(a.kind).localeCompare(String(b.kind)) || (a.kind==="daycare" ? ri(a)-ri(b) : 0) || ordKey(a)-ordKey(b) || (+a.id||0)-(+b.id||0));
+}
+const nextSort = kind => Math.max(0, ...S.options.filter(o=>o.kind===kind).map(ordKey)) + 1;
+// ▲▼ 한 칸 옮기기 (어린이집은 같은 권역 안에서만)
+async function moveOpt(o, dir){
+  if(S.moving) return;
+  sortOptions();
+  const group = S.options.filter(x=>x.kind===o.kind && (o.kind!=="daycare" || x.region===o.region));
+  const i = group.indexOf(o), j = i + dir;
+  if(i < 0 || j < 0 || j >= group.length) return;
+  [group[i], group[j]] = [group[j], group[i]];
+  const base = Math.min(...group.map(ordKey).filter(v=>v < 1e6), 1);
+  S.moving = true;
+  try{
+    for(let k=0; k<group.length; k++){
+      const want = base + k;
+      if(group[k].sort !== want){
+        const r = await api.update("options", group[k].id, {sort:want, updated_by:userName(), updated_at:new Date().toISOString()});
+        const idx = S.options.findIndex(x=>x.id===group[k].id); if(idx>=0) S.options[idx] = r;
+      }
+    }
+  }catch(e){ toast("순서를 바꾸지 못했습니다: "+e.message); }
+  S.moving = false;
+  render();
+}
+function moveBtns(o, list){
+  const group = list.filter(x=>o.kind!=="daycare" || x.region===o.region);
+  const i = group.indexOf(o);
+  return el("span",{class:"mv"},
+    el("button",{class:"btn sm",title:"위로",disabled:i<=0?"":null,onclick:()=>moveOpt(o,-1)},"▲"),
+    el("button",{class:"btn sm",title:"아래로",disabled:i>=group.length-1?"":null,onclick:()=>moveOpt(o,1)},"▼"));
+}
 async function saveRow(table, row, id){
   row = {...row, updated_by:userName(), updated_at:new Date().toISOString()};
   if(id){
@@ -751,6 +816,41 @@ function numInput(attrs, decimal){
   });
   i.setNum = n => { i.value = (n === null || n === undefined || n === "") ? "" : commaFormat(String(n), decimal); };
   return i;
+}
+// ---- 전화번호: 입력하는 동안 하이픈 자동 (010-1234-5678, 02-123-4567, 031-123-4567, 1588-1234)
+function phoneFormat(str){
+  const d = String(str ?? "").replace(/\D/g, "").slice(0, 11);
+  if(!d) return "";
+  if(/^1[5-9]/.test(d)) return d.length > 4 ? d.slice(0,4)+"-"+d.slice(4,8) : d;                 // 1588-1234
+  if(d.startsWith("02")){                                                                         // 서울
+    if(d.length <= 2) return d;
+    if(d.length <= 5) return d.slice(0,2)+"-"+d.slice(2);
+    if(d.length <= 9) return d.slice(0,2)+"-"+d.slice(2,5)+"-"+d.slice(5);
+    return d.slice(0,2)+"-"+d.slice(2,6)+"-"+d.slice(6,10);
+  }
+  if(d.length <= 3) return d;
+  if(d.length <= 6) return d.slice(0,3)+"-"+d.slice(3);
+  if(d.length <= 10) return d.slice(0,3)+"-"+d.slice(3,6)+"-"+d.slice(6);
+  return d.slice(0,3)+"-"+d.slice(3,7)+"-"+d.slice(7);
+}
+function phoneInput(attrs){
+  const i = el("input", {...attrs, type:"tel", inputmode:"tel", autocomplete:"off"});
+  i.addEventListener("input", ()=>{
+    const pos = i.selectionStart ?? i.value.length;
+    const keep = i.value.slice(0, pos).replace(/\D/g, "").length;
+    const out = phoneFormat(i.value);
+    if(out === i.value) return;
+    i.value = out;
+    let c = 0, k = 0;
+    while(c < out.length && k < keep){ if(/\d/.test(out[c])) k++; c++; }
+    try{ i.setSelectionRange(c, c); }catch(e){}
+  });
+  return i;
+}
+// 전화번호를 누르면 바로 전화 걸리는 링크 (숫자만 링크에 씀)
+function telLink(num){
+  const d = String(num||"").replace(/[^\d+]/g, "");
+  return d ? el("a",{href:"tel:"+d,class:"tel"}, num) : null;
 }
 function closeOnOutside(ov){
   let startedOutside = false;
@@ -845,27 +945,44 @@ function openForm(title, fields, init, onSave, onDelete){
       const box = el("div",{class:"slist"});
       const renum = () => [...box.children].forEach((r,k)=>{ r.firstChild.textContent = (k+1)+"."; });
       const addLine = val => {
-        const i = el("input",{placeholder:f.ph||"",class:"s1"}); i.value = f.pair ? placeName(val) : (val||"");
-        const i2 = f.pair ? el("input",{placeholder:f.pair.ph||"",class:"s2"}) : null;
-        if(i2) i2.value = placeAddr(val);
-        [i, i2].filter(Boolean).forEach(x=>x.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); addLine("").focus(); } }));
-        const row = el("div",{class:"srow"+(f.pair?" pair":"")}, el("span",{class:"sidx"}), i, i2,
+        let first, body;
+        if(f.cols){
+          // 한 줄 = 여러 칸 (예: 장소명 / 주소 / 담당자 / 전화번호)
+          const o = (val && typeof val === "object") ? val : {name: placeName(val)};
+          const ins = f.cols.map(c=>{
+            const x = c.phone ? phoneInput({placeholder:c.ph||""}) : el("input",{placeholder:c.ph||""});
+            x.value = c.phone ? phoneFormat(o[c.k]) : (o[c.k]||"");
+            x.dataset.k = c.k; x.title = c.label; return x;
+          });
+          first = ins[0];
+          body = el("div",{class:"sgrid"}, ins.map((x,j)=>el("label",{class:"sg"}, el("span",{class:"sgl"}, f.cols[j].label), x)));
+          ins.forEach(x=>x.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); addLine("").focus(); } }));
+        }else{
+          first = el("input",{placeholder:f.ph||"",class:"s1"}); first.value = val||"";
+          first.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); addLine("").focus(); } });
+          body = first;
+        }
+        const row = el("div",{class:"srow"+(f.cols?" multi-col":"")}, el("span",{class:"sidx"}), body,
+          f.cols ? el("span",{class:"mv col"},
+            el("button",{type:"button",class:"btn sm",title:"위로",onclick:()=>{ if(row.previousElementSibling){ box.insertBefore(row,row.previousElementSibling); renum(); } }},"▲"),
+            el("button",{type:"button",class:"btn sm",title:"아래로",onclick:()=>{ if(row.nextElementSibling){ box.insertBefore(row.nextElementSibling,row); renum(); } }},"▼")) : null,
           el("button",{type:"button",class:"btn sm danger",title:"이 줄 삭제",onclick:()=>{ row.remove(); if(!box.children.length) addLine(""); renum(); }},"×"));
-        box.append(row); renum(); return i;
+        box.append(row); renum(); return first;
       };
       inp = el("div",null, box, el("button",{type:"button",class:"btn sm",style:"margin-top:6px",onclick:()=>addLine("").focus()},f.addLabel||"+ 추가"));
       (Array.isArray(v) && v.length ? v : [""]).forEach(x=>addLine(x));
       inp._list = () => {
-        if(!f.pair) return [...new Set([...box.querySelectorAll("input")].map(i=>i.value.trim()).filter(Boolean))];
+        if(!f.cols) return [...new Set([...box.querySelectorAll("input")].map(i=>i.value.trim()).filter(Boolean))];
         const seen = new Set(), out = [];
         [...box.children].forEach(r=>{
-          const n = r.querySelector(".s1").value.trim(), a = r.querySelector(".s2").value.trim();
-          if(n && !seen.has(n)){ seen.add(n); out.push({name:n, address:a}); }
+          const o = {};
+          r.querySelectorAll("input[data-k]").forEach(x=>{ o[x.dataset.k] = x.value.trim(); });
+          const key = o[f.cols[0].k];
+          if(key && !seen.has(key)){ seen.add(key); out.push(o); }
         });
         return out;
       };
       inp.focus = () => { const i = box.querySelector("input"); if(i) i.focus(); };
-      if(f.pair) inp.prepend(el("div",{class:"srow pair shead"}, el("span",{class:"sidx"}), el("span",{class:"s1"},"장소명"), el("span",{class:"s2"},"주소"), el("span",{style:"width:30px"})));
     }else if(f.type==="date"){
       // 숫자 8자리(20270707)로 입력할 수 있는 날짜 칸 + 직접 그리는 달력
       inp = el("input",{type:"text",inputmode:"numeric",placeholder:"예: 20270707",autocomplete:"off",style:"flex:1"});
@@ -924,6 +1041,9 @@ function openForm(title, fields, init, onSave, onDelete){
       if(f.type==="number"){
         inp = numInput({placeholder:f.ph||null}, f.step==="any");
         inp.setNum(v);
+      }else if(f.type==="phone"){
+        inp = phoneInput({placeholder:f.ph||null});
+        inp.value = phoneFormat(v);
       }else{
         inp = el("input",{type:f.type||"text", placeholder:f.ph||null});
         inp.value = f.type==="time" ? hm(v) : v;
@@ -1076,13 +1196,16 @@ function scheduleFields(init){
 }
 // 일정 상세 보기 팝업 (읽기 전용). [수정]을 눌러야 수정 창이 열림
 function showScheduleDetail(s){
-  const canc = dcCanc(s), all = dcAll(s), act = dcList(s);
+  sortOptions();
+  const oi = n => { const i = S.options.findIndex(o=>o.kind==="daycare" && o.name===n); return i < 0 ? 1e9 : i; };
+  const canc = dcCanc(s), all = dcAll(s).slice().sort((a,b)=>oi(a)-oi(b)), act = dcList(s);
   const optOf = n => S.options.find(o=>o.kind==="daycare" && o.name===n);
   const item = n => {
     const o = optOf(n), x = canc.includes(n);
     return el("div",{class:"ditem"+(x?" x":"")},
       el("span",{class:"nm"}, n),
       el("span",{class:"mini"}, `${dtypeOf(o||{name:n})}${o && o.children!=null ? " · "+o.children+"명" : ""}`),
+      o && o.phone ? telLink(o.phone) : el("span",{class:"mini",style:"color:var(--warn)"},"전화번호 미입력"),
       x ? el("span",{class:"chip",style:STATUS_STYLE["취소"]},"참여 취소") : null);
   };
   // 권역별로 묶어서 전부 보여 줌
@@ -1098,6 +1221,9 @@ function showScheduleDetail(s){
       row("시간", timeLabel(s.start_time,s.end_time) || "-"),
       row("프로그램", el("b",null, s.program||"-")),
       row("장소", s.place||"-", addr ? el("div",{class:"mini"}, addr) : null),
+      row("장소 담당자", (()=>{ const pi = s.place ? placeInfo(s.program, s.place) : {};
+        return (pi.manager || pi.phone) ? el("div",{class:"cline"}, el("b",null, pi.manager||"담당자 미입력"), pi.phone ? telLink(pi.phone) : el("span",{class:"mini",style:"color:var(--warn)"},"전화번호 미입력"))
+          : el("span",{class:"mini",style:"color:var(--warn)"},"목록 관리에서 이 장소의 담당자·전화번호를 입력하세요"); })()),
       row("상태", chip(s.status||"예정")),
       row("참여 아동", (s.children!=null ? s.children : 0)+"명"),
       row("참여 어린이집·가정",
@@ -1144,7 +1270,8 @@ function editExpense(x){
 function render(){
   document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on", b.dataset.tab===S.tab));
   if(!S.loaded) return;
-  const views = {summary:viewSummary, schedule:viewSchedule, budget:viewBudget, settings:viewSettings, plan:viewPlan};
+  const views = {summary:viewSummary, schedule:viewSchedule, budget:viewBudget, settings:viewSettings, contacts:viewContacts, plan:viewPlan};
+  sortOptions();
   const main = document.getElementById("main");
   const keepY = window.scrollY;
   main.replaceChildren(
@@ -1405,6 +1532,7 @@ function scheduleList(){
         el("td",null, chip(s.status||"예정")),
         el("td",{class:"meta",title:s.memo||""}, stamp(s)),
         el("td",null, el("div",{class:"acts"},
+          el("button",{class:"btn sm",onclick:()=>showScheduleDetail(s)},"상세"),
           el("button",{class:"btn sm",onclick:()=>editSchedule(s)},"수정"))))) :
         el("tr",null, el("td",{colspan:9,class:"empty"},"조건에 맞는 일정이 없습니다."))),
       list.length ? el("tfoot",null, el("tr",null,
@@ -1473,7 +1601,7 @@ function scheduleCal(){
         el("td",{class:"wrap",style:"min-width:240px"}, dcCell(s)),
         el("td",{class:"num"}, s.children!=null ? s.children+"명" : ""),
         el("td",null, chip(s.status||"예정")),
-        el("td",null, el("button",{class:"btn sm",onclick:()=>editSchedule(s)},"수정"))))))) :
+        el("td",null, el("div",{class:"acts"}, el("button",{class:"btn sm",onclick:()=>showScheduleDetail(s)},"상세"), el("button",{class:"btn sm",onclick:()=>editSchedule(s)},"수정")))))))) :
     el("div",{class:"empty"},"이 날은 일정이 없습니다."));
 
   return el("div",null,
@@ -1597,12 +1725,12 @@ function viewSettings(){
   // fields: 이 목록에서 함께 입력하는 칸들
   const card = (kind, title, help, fields, extraOf) => {
     const items = S.options.filter(o=>o.kind===kind);
-    if(kind==="daycare") items.sort((a,b)=>REGIONS.indexOf(a.region)-REGIONS.indexOf(b.region) || a.id-b.id);
     const ins = {};
     const addInputs = fields.map(f=>{
       let x;
       if(f.type==="select") x = el("select",null, f.options.map(r=>el("option",{value:r},r)));
       else if(f.type==="number") x = numInput({placeholder:f.ph,style:f.w?`flex:0 0 ${f.w}px;width:${f.w}px`:null});
+      else if(f.type==="phone") x = phoneInput({placeholder:f.ph,style:f.w?`flex:0 0 ${f.w}px;width:${f.w}px`:null});
       else x = el("input",{type:"text",placeholder:f.ph,style:f.w?`flex:0 0 ${f.w}px;width:${f.w}px`:null});
       ins[f.k] = x; return x;
     });
@@ -1611,7 +1739,7 @@ function viewSettings(){
       const row = pick(Object.fromEntries(fields.map(f=>[f.k, ins[f.k].value])));
       if(!row.name) return ins.name.focus();
       if(items.some(o=>o.name===row.name)) return toast("이미 있는 이름입니다.");
-      try{ await saveRow("options", {region:null, places:null, children:null, ...row}); toast("추가했습니다."); }
+      try{ await saveRow("options", {region:null, places:null, children:null, phone:null, sort:nextSort(kind), ...row}); toast("추가했습니다."); }
       catch(e){ toast("추가하지 못했습니다: "+e.message); }
     };
     addInputs.forEach(x=>x.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); add(); }}));
@@ -1619,11 +1747,12 @@ function viewSettings(){
       el("h3",null,title, el("span",{class:"sub"},items.length+"개")),
       el("div",{style:"color:var(--muted);font-size:12.5px;margin:-6px 0 8px"},help),
       el("ul",{class:"olist"}, items.length ? items.map(o=>el("li",null,
+        moveBtns(o, items),
         kind==="daycare" ? regionTag(o.region) : null,
         el("span",{class:"nm"}, o.name, extraOf(o) ? el("span",{style:"color:var(--muted);margin-left:8px;font-size:12.5px"}, extraOf(o)) : null),
         el("button",{class:"btn sm",onclick:()=>openForm(title+" 수정",
           fields.map(f=>({...f, label:f.label, req:f.k==="name"||f.req, ph:f.ph})), kind==="daycare" ? {...o, dtype:dtypeOf(o)} : o,
-          vals=>saveRow("options",{region:null, places:null, children:null, ...pick(vals)},o.id))},"수정"),
+          vals=>saveRow("options",{region:null, places:null, children:null, phone:null, ...pick(vals)},o.id))},"수정"),
         el("button",{class:"btn sm danger",onclick:async()=>{
           if(await confirmBox(`'${o.name}'을(를) 목록에서 지울까요? 이미 입력한 일정·지출 내역은 그대로 남습니다.`)){
             try{ await deleteRow("options",o.id); toast("삭제했습니다."); }catch(e){ toast("삭제하지 못했습니다: "+e.message); }
@@ -1633,9 +1762,9 @@ function viewSettings(){
   return el("div",{class:"grid2"},
     programCard(),
     card("daycare","참여 어린이집·가정",
-      "일정에서 고르면 여기 적은 아동 수가 자동으로 더해집니다. 가정보육은 '만세 가정①'처럼 익명으로 적어 주세요.",
-      [{k:"name",label:"이름",ph:"어린이집·가정 이름"},{k:"dtype",label:"구분",type:"select",options:["어린이집","가정"],req:true,w:86},{k:"region",label:"권역",type:"select",options:REGIONS,req:true,w:80},{k:"children",label:"아동 수(명)",type:"number",ph:"아동 수",w:84}],
-      o => `${dtypeOf(o)} · ${o.children!=null ? o.children+"명" : "아동 수 미입력"}`));
+      "일정에서 고르면 여기 적은 아동 수가 자동으로 더해집니다. 가정보육은 '만세 가정①'처럼 익명으로 적어 주세요. ▲▼로 같은 권역 안에서 순서를 바꿀 수 있습니다.",
+      [{k:"name",label:"이름",ph:"어린이집·가정 이름"},{k:"dtype",label:"구분",type:"select",options:["어린이집","가정"],req:true,w:86},{k:"region",label:"권역",type:"select",options:REGIONS,req:true,w:80},{k:"children",label:"아동 수(명)",type:"number",ph:"아동 수",w:84},{k:"phone",label:"전화번호",type:"phone",ph:"전화번호",w:136}],
+      o => [`${dtypeOf(o)} · ${o.children!=null ? o.children+"명" : "아동 수 미입력"} · `, o.phone ? telLink(o.phone) : el("span",{style:"color:var(--warn)"},"전화번호 미입력")]));
 }
 
 // 프로그램 목록: 이름 + 진행 장소 여러 곳
@@ -1643,9 +1772,10 @@ function programFormFields(){
   return [
     {k:"name",label:"프로그램명",req:true,ph:"예: AI 놀이 체험"},
     {k:"target",label:"연간 운영 계획 횟수(회)",type:"number",ph:"예: 30"},
-    {k:"places",label:"진행 장소와 주소",type:"strlist",full:true,req:true,ph:"예: ○○센터 2층 교육실",addLabel:"+ 장소 추가",
-      pair:{ph:"예: 화성시 ○○로 123"},
-      help:"같은 프로그램을 여러 기관·장소에서 운영하면 한 줄에 한 곳씩 적으세요. 주소는 보험 문자에 들어갑니다."}
+    {k:"places",label:"진행 장소 (장소마다 주소·담당자·전화번호)",type:"strlist",full:true,req:true,addLabel:"+ 장소 추가",
+      cols:[{k:"name",label:"장소명",ph:"예: ○○센터 2층 교육실"},{k:"address",label:"주소",ph:"예: 화성시 ○○로 123"},
+            {k:"manager",label:"담당자",ph:"예: 홍길동 주무관"},{k:"phone",label:"전화번호",ph:"예: 031-000-0000",phone:true}],
+      help:"같은 프로그램을 여러 기관·장소에서 운영하면 장소마다 따로 적으세요. 주소는 보험 문자에, 담당자·전화번호는 일정 상세에 나옵니다."}
   ];
 }
 function editProgramOption(o){
@@ -1653,7 +1783,7 @@ function editProgramOption(o){
   openForm(o ? "프로그램 수정" : "프로그램 추가", programFormFields(), o || {},
     vals => {
       if(items.some(x=>x.name===vals.name && (!o || x.id!==o.id))) throw new Error("이미 있는 프로그램입니다.");
-      return saveRow("options", {kind:"program", name:vals.name, places:vals.places, target:vals.target, region:null, children:null}, o && o.id);
+      return saveRow("options", {kind:"program", name:vals.name, places:vals.places, target:vals.target, region:null, children:null, ...(o ? {} : {sort:nextSort("program")})}, o && o.id);
     },
     o ? () => deleteRow("options", o.id) : null);
 }
@@ -1664,18 +1794,121 @@ function programCard(){
     el("h3",null,"프로그램", el("span",{class:"sub"},items.length+"개"), el("div",{class:"spacer"}),
       el("button",{class:"btn sm pri",onclick:()=>editProgramOption(null)},"+ 프로그램 추가")),
     el("div",{style:"color:var(--muted);font-size:12.5px;margin:-6px 0 8px"},
-      "일정을 추가할 때 여기 프로그램 중에서 고르고, 그 프로그램의 장소 중에서 고릅니다."),
+      "일정을 추가할 때 여기 프로그램 중에서 고르고, 그 프로그램의 장소 중에서 고릅니다. ▲▼로 순서를 바꾸면 일정 입력·통계 화면에도 같은 순서로 나옵니다."),
     el("ul",{class:"olist"}, items.length ? items.map(o=>el("li",{style:"align-items:flex-start"},
+      moveBtns(o, items),
       el("div",{style:"flex:1;min-width:0"},
         el("div",null, el("b",null,o.name), el("span",{class:"mini",style:"margin-left:6px"}, `연간 계획 ${o.target!=null ? o.target+"회" : "미입력"} · 일정 ${used(o.name)}회`)),
         el("div",{style:"margin-top:4px"}, (o.places||[]).length ? o.places.map(x=>el("div",{class:"pline"},
           el("span",{class:"vtag"},placeName(x)),
-          placeAddr(x) ? el("span",{class:"mini"},placeAddr(x)) : el("span",{class:"mini",style:"color:var(--warn)"},"주소 미입력"))) : el("span",{class:"mini"},"장소 미입력"))),
+          placeAddr(x) ? el("span",{class:"mini"},placeAddr(x)) : el("span",{class:"mini",style:"color:var(--warn)"},"주소 미입력"),
+          (x && (x.manager || x.phone)) ? el("span",{class:"mini"}, "· 담당 ", x.manager||"", x.phone ? [" ", telLink(x.phone)] : null) : null)) : el("span",{class:"mini"},"장소 미입력"))),
       el("button",{class:"btn sm",onclick:()=>editProgramOption(o)},"수정"),
       el("button",{class:"btn sm danger",onclick:async()=>{
         if(await confirmBox(`'${o.name}'을(를) 목록에서 지울까요? 이미 입력한 일정은 그대로 남습니다.`)){
           try{ await deleteRow("options",o.id); toast("삭제했습니다."); }catch(e){ toast("삭제하지 못했습니다: "+e.message); }
         }}},"삭제"))) : el("li",{class:"empty",style:"justify-content:center"},"아직 없습니다.")));
+}
+
+/* ---------- 비상연락망 ---------- */
+function viewContacts(){
+  sortOptions();
+  const dcs = S.options.filter(o=>o.kind==="daycare");
+  const progs = S.options.filter(o=>o.kind==="program");
+  const places = progs.flatMap(o=>placeObjs(o.name).map((x,i)=>({o, i, x: (x && typeof x==="object") ? x : {name:placeName(x)}})));
+  const miss = t => el("span",{style:"color:var(--warn);font-size:12.5px"},t);
+  const dcHas = dcs.filter(o=>o.phone).length, plHas = places.filter(p=>p.x.phone).length;
+
+  const editDc = o => openForm("연락처 수정 · "+o.name, [{k:"phone",label:"전화번호",type:"phone",ph:"예: 031-000-0000"}], o,
+    vals => saveRow("options", {phone: vals.phone || null}, o.id));
+  const editPlace = p => openForm("장소 담당자 수정 · "+placeName(p.x),
+    [{k:"manager",label:"담당자",ph:"예: 홍길동 주무관"},{k:"phone",label:"전화번호",type:"phone",ph:"예: 031-000-0000"}], p.x,
+    vals => {
+      const list = placeObjs(p.o.name).map(y=>(y && typeof y==="object") ? {...y} : {name:placeName(y), address:placeAddr(y)});
+      list[p.i] = {...list[p.i], manager: vals.manager || "", phone: vals.phone || ""};
+      return saveRow("options", {places:list}, p.o.id);
+    });
+
+  // 검색: 띄어쓰기·하이픈·대소문자 무시 ("어린이집a", "0312" 로도 찾아짐)
+  const norm = t => String(t||"").replace(/[\s\-]/g, "").toLowerCase();
+  const q = norm(S.ctQ), scope = S.ctScope || "all", rg = S.ctRegion || "";
+  const hit = (...v) => !q || v.some(t=>norm(t).includes(q));
+  const showDc = scope !== "place", showPl = scope !== "daycare";
+  const search = el("input",{type:"search",placeholder:"어린이집·가정, 기관·장소, 프로그램, 담당자, 전화번호로 검색",value:S.ctQ||""});
+  search.addEventListener("input", ()=>{ S.ctQ = search.value; const pos = search.selectionStart; render(); const n = document.querySelector("#ctSearch input"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} } });
+  search.addEventListener("keydown", e=>{ if(e.key==="Escape" && search.value){ e.preventDefault(); S.ctQ = ""; render(); } });
+  const scopeSel = el("select",{onchange:e=>{ S.ctScope = e.target.value; render(); }},
+    [["all","전체"],["daycare","어린이집·가정만"],["place","기관·장소만"]].map(([v,t])=>el("option",{value:v,selected:v===scope?"":null},t)));
+  const regionSel = el("select",{title:"어린이집·가정 권역",onchange:e=>{ S.ctRegion = e.target.value; render(); }},
+    el("option",{value:""},"전체 권역"), REGIONS.map(r=>el("option",{value:r,selected:r===rg?"":null},r)));
+  const filtering = !!(q || scope !== "all" || rg);
+
+  const regionCards = (rg ? [rg] : [...REGIONS, null]).map(r=>{
+    const rows = dcs.filter(o=>(r ? o.region===r : !REGIONS.includes(o.region)) && hit(o.name, o.phone, dtypeOf(o), o.region));
+    if(!rows.length) return null;
+    return el("div",{class:"ctgrp"},
+      el("div",{class:"ctgh"}, r ? regionTag(r) : "권역 미지정", el("span",{class:"mini"}, rows.length+"곳")),
+      el("table",null,
+        el("thead",null, el("tr",null, el("th",{style:"width:70px"},"구분"), el("th",null,"이름"), el("th",{class:"num",style:"width:70px"},"아동 수"), el("th",{style:"width:150px"},"전화번호"), el("th",{style:"width:60px"},""))),
+        el("tbody",null, rows.map(o=>el("tr",null,
+          el("td",null, dtypeOf(o)), el("td",null, el("b",null,o.name)),
+          el("td",{class:"num"}, o.children!=null ? o.children+"명" : "-"),
+          el("td",null, o.phone ? telLink(o.phone) : miss("미입력")),
+          el("td",null, el("button",{class:"btn sm",onclick:()=>editDc(o)},"수정")))))));
+  }).filter(Boolean);
+
+  const dcFound = regionCards.reduce((a,c)=>a+c.querySelectorAll("tbody tr").length, 0);
+  const progCards = progs.map(o=>{
+    const rows = places.filter(p=>p.o===o && hit(o.name, placeName(p.x), p.x.manager, p.x.phone, p.x.address));
+    if(!rows.length) return null;
+    return el("div",{class:"ctgrp"},
+      el("div",{class:"ctgh"}, el("b",null,o.name), el("span",{class:"mini"}, rows.length+"곳")),
+      el("table",null,
+        el("thead",null, el("tr",null, el("th",null,"장소"), el("th",{style:"width:130px"},"담당자"), el("th",{style:"width:150px"},"전화번호"), el("th",{style:"width:60px"},""))),
+        el("tbody",null, rows.map(p=>el("tr",null,
+          el("td",null, el("b",null,placeName(p.x)), p.x.address ? el("div",{class:"mini"},p.x.address) : null),
+          el("td",null, p.x.manager || miss("미입력")),
+          el("td",null, p.x.phone ? telLink(p.x.phone) : miss("미입력")),
+          el("td",null, el("button",{class:"btn sm",onclick:()=>editPlace(p)},"수정")))))));
+  }).filter(Boolean);
+  const plFound = progCards.reduce((a,c)=>a+c.querySelectorAll("tbody tr").length, 0);
+
+  return el("div",null,
+    el("div",{class:"card"},
+      el("div",{class:"ctsearch"},
+        el("span",{id:"ctSearch",class:"ctq"}, el("span",{class:"ico"},"🔍"), search,
+          S.ctQ ? el("button",{class:"clr",title:"검색어 지우기",onclick:()=>{ S.ctQ=""; render(); }},"×") : null),
+        scopeSel, regionSel,
+        filtering ? el("button",{class:"btn sm",onclick:()=>{ S.ctQ=""; S.ctScope="all"; S.ctRegion=""; render(); }},"초기화") : null),
+      el("div",{class:"ctbar",style:"margin-top:8px"},
+        filtering
+          ? el("span",{class:"ctres"}, "검색 결과: ", showDc ? `어린이집·가정 ${dcFound}곳` : null, showDc && showPl ? ", " : null, showPl ? `기관·장소 ${plFound}곳` : null)
+          : el("span",{class:"mini"}, `어린이집·가정 ${dcHas}/${dcs.length}곳, 장소 담당자 ${plHas}/${places.length}곳 전화번호 입력`),
+        el("div",{class:"spacer"}),
+        el("button",{class:"btn",onclick:downloadContacts},"⤓ 엑셀 내려받기")),
+      el("div",{class:"mini",style:"margin-top:8px"},
+        "개인정보입니다. 문화소풍 운영·비상 연락 목적으로만 쓰고, 사업 종료 후 1년 이내에 지워 주세요. 새 어린이집·장소 추가와 순서 변경은 [목록 관리]에서 합니다.")),
+    el("div",{class: showDc && showPl ? "grid2" : null},
+      showDc ? el("div",{class:"card"},
+        el("h3",null,"권역별 어린이집·가정보육", el("span",{class:"sub"}, filtering ? `${dcFound} / ${dcs.length}곳` : dcs.length+"곳")),
+        regionCards.length ? regionCards : el("div",{class:"empty"}, filtering ? "찾는 어린이집·가정이 없습니다." : "[목록 관리]에서 어린이집·가정을 먼저 추가하세요.")) : null,
+      showPl ? el("div",{class:"card"},
+        el("h3",null,"장소별 담당자", el("span",{class:"sub"}, filtering ? `${plFound} / ${places.length}곳` : places.length+"곳")),
+        progCards.length ? progCards : el("div",{class:"empty"}, filtering ? "찾는 기관·장소가 없습니다." : "[목록 관리]에서 프로그램과 장소를 먼저 추가하세요.")) : null));
+}
+function downloadContacts(){
+  sortOptions();
+  const dcs = S.options.filter(o=>o.kind==="daycare");
+  const s1 = [["권역","구분","이름","아동 수(명)","전화번호"]].concat(dcs.map(o=>[o.region||"",dtypeOf(o),o.name,o.children??"",o.phone||""]));
+  const s2 = [["프로그램","장소","주소","담당자","전화번호"]];
+  S.options.filter(o=>o.kind==="program").forEach(o=>placeObjs(o.name).forEach(x=>{
+    const y = (x && typeof x==="object") ? x : {name:placeName(x)};
+    s2.push([o.name, y.name||"", y.address||"", y.manager||"", y.phone||""]);
+  }));
+  downloadXLSX("문화소풍_비상연락망_"+todayStr()+".xlsx", [
+    {name:"어린이집·가정", rows:s1, widths:[8,10,24,12,16]},
+    {name:"장소별 담당자", rows:s2, widths:[20,24,34,16,16]}
+  ]);
 }
 
 /* ---------- 기획 ---------- */
@@ -2025,7 +2258,7 @@ const BACKUP_SHEETS = [
     ["daycares","참여 어린이집·가정"],["canceled_daycares","참여 취소한 곳"],["regions","권역"],["children","아동 수"],["status","상태"],["memo","비고"]]],
   ["expenses","지출 내역",[["id","번호"],["date","일자"],["category","비목"],["description","내용"],["amount","금액"],["status","상태"],["memo","비고"]]],
   ["budget_plan","예산 편성",[["id","번호"],["category","비목"],["amount","편성액"],["sort","순서"]]],
-  ["options","목록 관리",[["id","번호"],["kind","종류"],["name","이름"],["dtype","어린이집·가정 구분"],["places","진행 장소"],["target","연간 계획 횟수"],["region","권역"],["children","아동 수"]]],
+  ["options","목록 관리",[["id","번호"],["kind","종류"],["name","이름"],["dtype","어린이집·가정 구분"],["phone","전화번호"],["sort","순서"],["places","진행 장소"],["target","연간 계획 횟수"],["region","권역"],["children","아동 수"]]],
   ["plan_programs","기획 프로그램",[["id","번호"],["name","프로그램"],["status","기획 상태"],["institution","운영기관"],["category","분야"],["capacity","1회 정원"],
     ["sessions","계획 횟수"],["cost_items","산출내역"],["place_status","장소 구분"],["place","장소명"],["venue","대관 후보"],["memo","비고"]]],
   ["venues","대관 장소",[["id","번호"],["name","장소명"],["status","섭외 상태"],["region","권역"],["address","주소"],["capacity","수용 인원"],
