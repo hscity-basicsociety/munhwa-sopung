@@ -114,6 +114,7 @@ th{border-color:#d9dfeb}
 td.txt,td.memo{text-align:left}
 td .acts{justify-content:center}
 td>.mv{justify-content:center}
+.pcell{margin-top:4px;line-height:1.35}
 th{color:var(--muted);font-weight:700;font-size:12.5px;background:#f4f6fb;border-bottom-color:#d9dfeb}
 tbody tr:hover td{background:#f7f9fd}
 td.num,th.num{text-align:center;font-variant-numeric:tabular-nums}
@@ -2117,8 +2118,12 @@ function viewPlan(){
         el("td",{class:"num"}, perHead(p)!=null ? fmt(perHead(p)) : ""),
         el("td",{class:"num"}, p.sessions!=null ? fmt(p.sessions)+"회" : ""),
         el("td",{class:"num"}, el("b",null,fmt(totalCost(p)))),
-        el("td",{class:"wrap",style:"min-width:130px"}, chip(p.place_status||"확정"), " ",
-          p.place_status==="섭외 필요" ? (p.venue ? el("span",{class:"vtag",title:"대관 후보"},p.venue) : el("span",{class:"mini"},"후보 없음")) : (p.place||"")),
+        // 장소: 윗줄 = 확정/섭외 필요 표시, 아랫줄 = 적어 둔 장소
+        el("td",{class:"wrap",style:"min-width:130px"},
+          el("div",null, chip(p.place_status||"확정")),
+          el("div",{class:"pcell"}, p.place_status==="섭외 필요"
+            ? (p.venue ? el("span",{class:"vtag",title:"대관 후보"},p.venue) : el("span",{class:"mini"},"후보 없음"))
+            : (p.place || el("span",{class:"mini"},"장소 미입력")))),
         el("td",{class:"mini txt",style:"min-width:220px;max-width:340px"}, itemsText(p)),
         el("td",{class:"wrap memo"}, p.memo ? el("div",{style:"white-space:pre-line"},p.memo) : el("span",{class:"mini"},"-")),
         el("td",null, el("button",{class:"btn sm",onclick:()=>editProgram(p)},"수정")))) :
