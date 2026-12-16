@@ -1,0 +1,2075 @@
+<!DOCTYPE html>
+<!--
+=====================================================================
+  아이모두 문화소풍 관리 홈페이지 (화성시 기본사회담당관)
+  최종본 작성: 2026. 12. 16.
+
+  [구성]
+  - 화면: 이 파일 하나 (GitHub Pages에 index.html로 올림)
+  - 창고: Supabase 프로젝트 munhwa-sopung (서울), 로그인한 팀원만 읽고 쓰기(RLS)
+  - 미리보기: 주소 끝에 ?demo 를 붙이면 예시 데이터로 열림 (창고에 저장 안 됨)
+
+  [창고 구조] 표 이름(칸 이름) — 모든 표에 id, updated_by, updated_at, created_at 있음
+  - schedules    일정: date, start_time, end_time, program, place,
+                 daycares(text[] 참여 어린이집·가정), canceled_daycares(text[] 참여 취소),
+                 regions(text[] 권역, 자동), children(아동 수), status(예정/완료/취소), memo
+  - budget_plan  예산 편성: category(비목, 중복 불가), amount(편성액), sort(순서)
+  - expenses     지출 내역: date, category, description, amount, status(예정/지출완료), memo
+  - options      목록 관리: kind('program' | 'daycare'), name  ※ (kind, name) 중복 불가
+                 program → places(jsonb [{name:장소명, address:주소}]), target(연간 계획 횟수)
+                 daycare → dtype(어린이집/가정), region(권역), children(아동 수)
+  - plan_programs 기획: name, status(검토중/확정/보류), institution, category, capacity, sessions,
+                 cost_items(jsonb [{name,price,qty,unit}]), place_status(확정/섭외 필요), place, venue, memo
+  - venues       대관 장소: name, status, region, address, capacity, fee, fee_note, contact, parking, memo
+
+  [쉽게 바꾸는 숫자] 스크립트 위쪽
+  - VISITS_PER_PLACE   어린이집·가정 1곳당 연간 참여 목표 (지금 7회)
+  - PROGRAM_BUDGET     기획 탭 비교 기준 프로그램 배정액 (지금 6,300만원)
+  - INS_PLUS           보험 문자 인원 가산 (어린이집 +5, 가정 +2)
+
+  [수정할 때] 칸을 새로 추가·변경하면 창고에도 SQL로 칸을 먼저 만든 뒤 이 파일을 올릴 것.
+              수정 전에는 화면 맨 위 [전체 백업]으로 백업할 것.
+=====================================================================
+-->
+<html lang="ko">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>아이모두 문화소풍 관리</title>
+<style>
+:root{
+  --bg:#f4f6f5; --card:#fff; --line:#e2e8e6; --text:#1d2826; --muted:#64716d;
+  --pri:#0f766e; --pri-d:#0b5a54; --pri-l:#e3f2ef; --pri-m:#9fd3ca;
+  --danger:#b42318; --warn:#b45309;
+}
+*{box-sizing:border-box}
+body{margin:0;font-family:"Pretendard","Malgun Gothic","맑은 고딕","Apple SD Gothic Neo",system-ui,sans-serif;background:var(--bg);color:var(--text);font-size:14px;line-height:1.5}
+.hidden{display:none!important}
+button{font:inherit}
+
+/* 상단 */
+header.top{background:var(--card);border-bottom:1px solid var(--line);padding:10px 24px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:sticky;top:0;z-index:5}
+.brand{font-weight:700;font-size:17px;letter-spacing:-.2px}
+.brand small{display:block;font-weight:400;color:var(--muted);font-size:12px;letter-spacing:0}
+.badge-demo{background:#fff4e5;color:#9a3412;border:1px solid #fed7aa;border-radius:999px;padding:2px 10px;font-size:12px}
+.spacer{flex:1}
+.user{color:var(--muted);font-size:13px}
+nav.tabs{display:flex;gap:2px;padding:0 24px;background:var(--card);border-bottom:1px solid var(--line);overflow-x:auto;position:sticky;top:57px;z-index:4}
+nav.tabs button{border:none;background:none;padding:11px 14px;color:var(--muted);cursor:pointer;border-bottom:2px solid transparent;white-space:nowrap}
+nav.tabs button:hover{color:var(--text)}
+nav.tabs button.on{color:var(--pri);border-bottom-color:var(--pri);font-weight:600}
+main{max-width:1280px;margin:0 auto;padding:20px 24px 60px}
+.demo-note{background:#fff8ee;border:1px solid #fde3c0;color:#7c3e0c;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:16px}
+
+/* 카드 */
+.card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:16px 18px;margin-bottom:16px}
+.card h3{margin:0 0 12px;font-size:15px;display:flex;align-items:center;gap:8px}
+.card h3 .sub{font-weight:400;color:var(--muted);font-size:12.5px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:12px;margin-bottom:16px}
+.kpi{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px 16px}
+.kpi .l{color:var(--muted);font-size:12.5px}
+.kpi .v{font-size:22px;font-weight:700;margin-top:2px;font-variant-numeric:tabular-nums;letter-spacing:-.3px}
+.kpi .s{color:var(--muted);font-size:12px;margin-top:2px}
+.kpct{font-size:14px;font-weight:700;color:var(--pri);background:var(--pri-l);border-radius:999px;padding:1px 9px;margin-left:8px;vertical-align:4px}
+.grid2{display:grid;grid-template-columns:repeat(auto-fit,minmax(360px,1fr));gap:16px}
+.grid2>.card{margin-bottom:0}
+.grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
+.grid3>.card{margin-bottom:0}
+
+/* 버튼·입력 */
+.toolbar{display:flex;gap:8px;flex-wrap:wrap;align-items:center;margin-bottom:12px}
+.btn{border:1px solid #cfd8d5;background:#fff;border-radius:7px;padding:6px 12px;cursor:pointer;color:var(--text);white-space:nowrap}
+.btn:hover{background:#f0f4f3}
+.btn.pri{background:var(--pri);border-color:var(--pri);color:#fff}
+.btn.pri:hover{background:var(--pri-d)}
+.btn.sm{padding:2px 8px;font-size:12.5px}
+.btn.danger{color:var(--danger)}
+.btn.danger.fill{background:var(--danger);border-color:var(--danger);color:#fff}
+.seg{display:inline-flex;border:1px solid #cfd8d5;border-radius:7px;overflow:hidden}
+.seg button{border:none;background:#fff;padding:6px 12px;cursor:pointer;color:var(--muted)}
+.seg button.on{background:var(--pri-l);color:var(--pri);font-weight:600}
+select,input,textarea{font:inherit;border:1px solid #cfd8d5;border-radius:7px;padding:6px 9px;background:#fff;color:var(--text);min-width:0}
+input:focus,select:focus,textarea:focus{outline:2px solid var(--pri-m);outline-offset:0;border-color:var(--pri)}
+textarea{resize:vertical;min-height:64px}
+
+/* 표 */
+.tbl-wrap{overflow-x:auto}
+table{width:100%;border-collapse:collapse;font-size:13.5px}
+th,td{padding:8px 10px;border-bottom:1px solid var(--line);text-align:left;vertical-align:middle;white-space:nowrap}
+th{color:var(--muted);font-weight:600;font-size:12.5px;background:#f9fbfa}
+tbody tr:hover td{background:#fafcfb}
+td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
+td.wrap{white-space:normal;min-width:150px}
+td.meta{color:var(--muted);font-size:12px}
+tr.cancel td{color:#9aa5a2}
+tr.cancel td.strike{text-decoration:line-through}
+tfoot td{font-weight:700;background:#f9fbfa}
+.empty{color:var(--muted);text-align:center;padding:28px 0}
+.chip{display:inline-block;border-radius:999px;padding:0 8px;font-size:12px;border:1px solid;line-height:20px}
+.dot{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px;vertical-align:middle}
+.acts{display:flex;gap:4px}
+
+/* 막대 */
+.bar{height:8px;background:#eaf0ee;border-radius:99px;overflow:hidden;display:flex;min-width:80px}
+.bar>span{display:block;height:100%}
+.bar .a{background:var(--pri)}
+.bar .b{background:var(--pri-m)}
+.bar .over{background:var(--danger)}
+.brow{display:grid;grid-template-columns:110px 1fr 70px;gap:10px;align-items:center;margin:7px 0;font-size:13px}
+.brow .n{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.brow .c{text-align:right;color:var(--muted);font-variant-numeric:tabular-nums}
+.legend{display:flex;gap:12px;font-size:12px;color:var(--muted);margin-top:8px}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+
+/* 달력 */
+.calhead{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.calhead b{font-size:16px;min-width:110px;text-align:center}
+/* 달력: 주말 칸은 좁게, 평일 칸은 넓게 */
+.cal{display:grid;grid-template-columns:minmax(0,.6fr) repeat(5,minmax(0,1fr)) minmax(0,.6fr);border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.cal .dh{padding:7px;text-align:center;font-size:13px;font-weight:600;color:var(--muted);background:#f9fbfa;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.cal .dh.sun{color:#c2410c}.cal .dh.sat{color:#2563eb}
+.cal .d{min-height:130px;padding:5px 6px 7px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);cursor:pointer;background:#fff;min-width:0}
+.cal .d:hover{background:#fbfdfc}
+.cal .d.out{background:#f7f9f8}
+.cal .d.out .n{color:#b9c3c0}
+.cal .d.sel{background:#f2faf8;box-shadow:inset 0 0 0 2px var(--pri)}
+.dtopline{display:flex;align-items:center;justify-content:space-between;margin-bottom:2px}
+.cal .n{font-size:13px;font-weight:600;display:inline-block;min-width:24px;line-height:24px;text-align:center}
+.cal .d.today .n{background:var(--pri);color:#fff;border-radius:99px}
+.cal .sun .n{color:#c2410c}.cal .sat .n{color:#2563eb}
+.dcnt{font-size:11.5px;color:var(--muted)}
+.ev2{border-left:4px solid;border-radius:5px;padding:4px 7px;margin-top:4px;cursor:pointer;font-size:12.5px;line-height:1.35;background:#eef4ff;border-top:1px solid #dbe7fb;border-right:1px solid #dbe7fb;border-bottom:1px solid #dbe7fb}
+.ev2:hover{filter:brightness(.97)}
+.ev2.st-d{background:#ecfdf5;border-top-color:#c9f0dd;border-right-color:#c9f0dd;border-bottom-color:#c9f0dd}
+.ev2.st-x{background:#f3f4f6;border-top-color:#e5e7eb;border-right-color:#e5e7eb;border-bottom-color:#e5e7eb;color:#9aa5a2}
+.ev2.st-x .ev-t b,.ev2.st-x .ev-p{text-decoration:line-through}
+.ev-t{display:flex;gap:5px;align-items:baseline;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.ev-t b{overflow:hidden;text-overflow:ellipsis}
+.ev-h{font-variant-numeric:tabular-nums;color:var(--muted);font-size:11.5px}
+.ev-p{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.ev-m{font-size:11.5px;color:var(--muted)}
+.ev-s{margin-left:4px;font-weight:600}
+tr.picked td{background:#f2faf8!important}
+tr.picked td:first-child{box-shadow:inset 3px 0 0 var(--pri)}
+
+/* 목록 관리 */
+.olist{list-style:none;margin:0;padding:0}
+.olist li{display:flex;align-items:center;gap:8px;padding:6px 0;border-bottom:1px solid var(--line)}
+.olist li span.nm{flex:1}
+.addrow{display:flex;gap:6px;margin-top:10px}
+.addrow input{flex:1}
+
+/* 모달 */
+.ov{position:fixed;inset:0;background:rgba(15,30,28,.45);display:flex;align-items:flex-start;justify-content:center;padding:48px 16px;z-index:20;overflow:auto}
+.modal{background:#fff;border-radius:12px;width:min(640px,100%);padding:20px 22px;box-shadow:0 12px 40px rgba(0,0,0,.18)}
+.modal h2{margin:0 0 14px;font-size:17px}
+.form{display:grid;grid-template-columns:1fr 1fr;gap:10px 14px}
+.form label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
+.form label.full,.form .fld.full{grid-column:1/-1}
+.form .fld{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted)}
+.multi{border:1px solid #cfd8d5;border-radius:7px;padding:6px 10px 10px;max-height:300px;overflow:auto;display:grid;grid-template-columns:repeat(auto-fill,minmax(178px,1fr));gap:2px 12px}
+.rgrid{display:grid;grid-template-columns:repeat(auto-fit,minmax(270px,1fr));gap:14px}
+.rblock{border:1px solid var(--line);border-radius:9px;padding:8px 10px 4px;min-width:0}
+.rhead{display:flex;align-items:center;gap:8px;font-weight:700;margin:2px 2px 6px}
+.rhead .sub{font-weight:400;color:var(--muted);font-size:12.5px}
+table.st th,table.st td{padding:5px 6px}
+table.st td.nmc{max-width:130px;overflow:hidden;text-overflow:ellipsis}
+table.st tr.zero td{color:#a3aeab}
+table.st .c-d{color:#047857}table.st .c-p{color:#1d4ed8}table.st .c-x{color:#9aa5a2}
+table.st tr.zero td.c-d,table.st tr.zero td.c-p{color:#a3aeab}
+.mwrap{display:flex;flex-direction:column;gap:6px}
+.dl{display:grid;grid-template-columns:120px 1fr;gap:10px 14px;font-size:14px}
+.dl-l{color:var(--muted);font-size:12.5px;padding-top:2px}
+.dl-v{min-width:0}
+.dgroup{margin-top:8px;border:1px solid var(--line);border-radius:8px;padding:6px 10px}
+.dgh{font-weight:600;font-size:13px;margin-bottom:4px}
+.ditem{display:flex;align-items:center;gap:8px;padding:3px 0;border-top:1px dashed var(--line);flex-wrap:wrap}
+.ditem:first-of-type{border-top:none}
+.ditem .nm{min-width:0}
+.ditem.x .nm{text-decoration:line-through;color:#9aa5a2}
+.inslist{border:1px solid var(--line);border-radius:8px;padding:4px 12px;background:#fcfdfd}
+.insrow{padding:7px 0;border-bottom:1px dashed var(--line);font-size:14px}
+.insrow:last-child{border-bottom:none}
+.insrow .mini{margin-top:2px}
+.inswarn{margin-top:8px;background:#fffbeb;border:1px solid #fde68a;color:#92400e;border-radius:8px;padding:8px 12px;font-size:12.5px;line-height:1.6}
+.slist{display:flex;flex-direction:column;gap:6px}
+.srow{display:flex;align-items:center;gap:6px}
+.sidx{width:20px;color:var(--muted);font-size:12.5px;text-align:right;flex:0 0 20px}
+.srow .s1{flex:1;min-width:0}
+.srow.pair .s1{flex:0 0 38%}
+.srow.pair .s2{flex:1;min-width:0}
+.srow.shead{font-size:12px;color:var(--muted);margin-bottom:-2px}
+.pline{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:2px 0}
+.mchips{display:flex;flex-wrap:wrap;gap:4px;align-items:center}
+.mchips:empty{display:none}
+.mchips-l{font-size:12px;color:var(--muted);margin-right:2px}
+.mchip{display:inline-flex;align-items:center;gap:2px;background:var(--pri-l);color:var(--pri-d);border-radius:999px;padding:1px 4px 1px 9px;font-size:12.5px}
+.mchip.cx{background:#f3f4f6;color:#9aa5a2}
+.mchip.cx .t{text-decoration:line-through}
+.mchip button{border:none;background:none;color:inherit;cursor:pointer;font-size:14px;line-height:1;padding:0 4px}
+.mnone{grid-column:1/-1;color:var(--muted);font-size:13px;padding:10px 0;text-align:center}
+.mi{display:flex;align-items:center;gap:4px;min-width:0}
+.mi label{min-width:0}
+.mi .nm{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.xbtn{display:none;border:1px solid #f1c7c0;background:#fff;color:var(--danger);border-radius:5px;font-size:11px;padding:0 5px;line-height:18px;cursor:pointer;white-space:nowrap;margin-left:auto}
+.mi.on .xbtn{display:inline-block}
+.mi.cx .nm{text-decoration:line-through;color:#9aa5a2}
+.mi.cx .xbtn{color:var(--muted);border-color:#cfd8d5}
+.dc-x{text-decoration:line-through;color:#9aa5a2}
+.multi .grp{grid-column:1/-1;font-weight:600;color:var(--text);font-size:12.5px;margin-top:6px;padding-bottom:2px;border-bottom:1px dashed var(--line)}
+.form .multi label{flex-direction:row;align-items:center;gap:6px;color:var(--text);font-size:13px;cursor:pointer;padding:2px 0}
+.multi input{margin:0}
+.mcount{color:var(--pri);font-weight:600}
+.items{border:1px solid #cfd8d5;border-radius:7px;padding:8px 10px}
+.itbl{width:100%;border-collapse:collapse;table-layout:fixed}
+.itbl th{background:none;padding:2px 4px;font-size:12px}
+.itbl td{padding:3px 4px;border:none}
+.itbl input{width:100%;padding:5px 7px}
+.itbl th:nth-child(1){width:32%}.itbl th:nth-child(2){width:20%}.itbl th:nth-child(3){width:11%}.itbl th:nth-child(4){width:12%}.itbl th:nth-child(5){width:18%}.itbl th:nth-child(6){width:7%}
+.itbl td.num{font-variant-numeric:tabular-nums;color:var(--text)}
+.isum{font-size:13px;color:var(--text);font-weight:600;text-align:right}
+.fhelp{font-size:12px;color:var(--muted);margin-top:-6px}
+.fhelp.full{grid-column:1/-1}
+.mini{color:var(--muted);font-size:12px;white-space:normal;line-height:1.45}
+.vtag{display:inline-block;font-size:12px;color:var(--pri);background:var(--pri-l);border-radius:4px;padding:0 6px;margin:1px 2px 1px 0}
+.dpop{position:absolute;top:calc(100% + 4px);left:0;z-index:40;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:0 10px 30px rgba(0,0,0,.16);padding:10px;width:272px;color:var(--text)}
+.dtop{display:flex;align-items:center;justify-content:space-between;margin-bottom:6px}
+.dtop b{font-size:14px}
+.dgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.dgrid .dw{font-size:11.5px;color:var(--muted);padding:2px 0}
+.dgrid .dd{border:none;background:none;border-radius:6px;padding:6px 0;cursor:pointer;font-size:13px;color:var(--text)}
+.dgrid .dd:hover{background:var(--pri-l)}
+.dgrid .dd.sun{color:#c2410c}
+.dgrid .dd.today{outline:1px solid var(--pri-m)}
+.dgrid .dd.on{background:var(--pri);color:#fff}
+.form label .req{color:var(--danger)}
+.mfoot{display:flex;gap:8px;margin-top:18px;align-items:center}
+.err{color:var(--danger);font-size:13px;margin-top:8px}
+.toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:#1d2826;color:#fff;padding:9px 16px;border-radius:8px;font-size:13px;z-index:30;box-shadow:0 6px 20px rgba(0,0,0,.2)}
+
+/* 로그인 */
+.login{min-height:100vh;display:flex;align-items:center;justify-content:center;padding:20px}
+.login .box{background:#fff;border:1px solid var(--line);border-radius:14px;padding:30px 28px;width:min(380px,100%)}
+.login h1{font-size:19px;margin:0 0 4px}
+.login p{color:var(--muted);margin:0 0 20px;font-size:13px}
+.login label{display:flex;flex-direction:column;gap:4px;font-size:12.5px;color:var(--muted);margin-bottom:12px}
+.login .btn{width:100%;padding:9px}
+.loading{color:var(--muted);text-align:center;padding:60px 0}
+
+@media (max-width:640px){
+  header.top,nav.tabs,main{padding-left:14px;padding-right:14px}
+  header.top,nav.tabs{position:static}
+  .form{grid-template-columns:1fr}
+  .cal{grid-template-columns:repeat(7,minmax(0,1fr))}
+  .calhead{flex-wrap:wrap}
+  .calhead .legend{flex-basis:100%;gap:8px}
+  .cal .d{min-height:72px;padding:3px}
+  .ev2{padding:2px 3px;font-size:10.5px;border-left-width:3px}
+  .ev-p,.ev-m,.ev-h,.dcnt{display:none}
+
+  /* 상단·요약 숫자 */
+  header.top{padding-top:8px;padding-bottom:8px;gap:8px}
+  .brand{font-size:16px}
+  .brand small{display:none}
+  main{padding-top:14px}
+  .demo-note{font-size:12px}
+  .kpis{grid-template-columns:1fr 1fr;gap:8px}
+  .kpi{padding:10px 12px}
+  .kpi .v{font-size:18px}
+  .kpi .s{font-size:11.5px}
+  .grid2,.grid3{grid-template-columns:1fr}
+  .brow{grid-template-columns:88px minmax(40px,1fr) 108px!important;gap:6px;font-size:12.5px}
+  .card{padding:12px}
+  .card.flush{padding:8px}
+  .card h3{flex-wrap:wrap}
+
+  /* 버튼·걸러 보기 줄 */
+  .toolbar{gap:6px}
+  .toolbar select,.toolbar input[type=search]{flex:1 1 140px;width:auto!important}
+  .toolbar .btn{flex:1 1 auto}
+  .toolbar .spacer{display:none}
+  .addrow{flex-wrap:wrap}
+  .addrow input:first-child{flex:1 1 100%}
+
+  /* 표 → 카드: 한 줄이 카드 한 장, 왼쪽에 칸 이름 */
+  .tbl-wrap{overflow:visible}
+  table.rt thead{display:none}
+  table.rt,table.rt tbody,table.rt tfoot,table.rt tr,table.rt td{display:block;width:100%}
+  table.rt tbody tr{border:1px solid var(--line);border-radius:9px;padding:6px 10px;margin:0 0 8px;background:#fff}
+  table.rt tbody tr:hover td{background:none}
+  table.rt td{position:relative;padding:4px 0 4px 98px;border:none;white-space:normal;text-align:left!important;min-width:0!important;max-width:none!important}
+  table.rt td::before{content:attr(data-label);position:absolute;left:0;top:5px;width:90px;color:var(--muted);font-size:11.5px;font-weight:400;line-height:1.3}
+  table.rt td.l2{min-height:38px}
+  table.rt td[data-label="최종 수정"]{display:none}
+  table.rt td[data-label=""]{padding-left:0;text-align:right!important}
+  table.rt td[data-label=""] .acts{justify-content:flex-end}
+  table.rt td[data-label=""]::before,table.rt td.empty::before{content:none}
+  table.rt td.empty{padding-left:0;text-align:center!important}
+  table.rt tfoot tr{background:#f9fbfa;border-radius:9px;padding:8px 10px;display:flex;flex-wrap:wrap;gap:2px 10px}
+  table.rt tfoot td{display:block;width:auto;padding:0;background:none;white-space:normal}
+  table.rt tfoot td:empty{display:none}
+  table.rt tfoot td[data-label]::before{content:attr(data-label) " ";position:static;width:auto;display:inline;color:var(--muted);font-weight:400;font-size:11.5px}
+  table.rt td input{max-width:100%}
+
+  /* 입력 창 */
+  .ov{padding:10px 6px}
+  .modal{padding:16px 14px}
+  .itbl thead{display:none}
+  .itbl tbody tr{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .itbl td{padding:0}
+  .itbl td:nth-child(1){grid-column:1/-1}
+  .itbl td:nth-child(5){grid-column:1/3;align-self:center;text-align:left}
+  .itbl td:nth-child(5)::before{content:"금액 ";color:var(--muted);font-size:12px}
+  .itbl td:nth-child(6){text-align:right}
+  .multi{grid-template-columns:1fr}
+  .dl{grid-template-columns:1fr;gap:2px}
+  .dl-l{padding-top:8px}
+}
+</style>
+</head>
+<body>
+
+<!-- 로그인 화면 -->
+<div id="loginView" class="login hidden">
+  <form class="box" id="loginForm">
+    <h1>아이모두 문화소풍 관리</h1>
+    <p>기본사회담당관 팀 전용 페이지입니다. 계정은 관리자에게 요청하세요.</p>
+    <label>이메일<input type="email" id="lgEmail" autocomplete="username" required></label>
+    <label>비밀번호<input type="password" id="lgPw" autocomplete="current-password" required></label>
+    <button class="btn pri" type="submit" id="lgBtn">로그인</button>
+    <div class="err" id="lgErr"></div>
+  </form>
+</div>
+
+<!-- 본 화면 -->
+<div id="appView" class="hidden">
+  <header class="top">
+    <div class="brand">아이모두 문화소풍 관리<small>화성시 기본사회담당관 · 일정·예산 공유</small></div>
+    <span class="badge-demo hidden" id="demoBadge">미리보기 · 예시 데이터</span>
+    <div class="spacer"></div>
+    <span class="user" id="userLabel"></span>
+    <button class="btn sm" id="backupBtn" title="모든 자료를 엑셀 파일 1개로 내려받기">⤓ 전체 백업</button>
+    <button class="btn sm" id="reloadBtn" title="다른 팀원이 입력한 내용 불러오기">↻ 새로고침</button>
+    <button class="btn sm" id="pwBtn">비밀번호 변경</button>
+    <button class="btn sm" id="logoutBtn">로그아웃</button>
+  </header>
+  <nav class="tabs" id="tabs">
+    <button data-tab="summary">요약</button>
+    <button data-tab="schedule">일정</button>
+    <button data-tab="budget">예산</button>
+    <button data-tab="settings">목록 관리</button>
+    <button data-tab="plan">기획</button>
+  </nav>
+  <main id="main"><div class="loading">불러오는 중…</div></main>
+</div>
+
+<div id="modalRoot"></div>
+
+<script>
+/* =========================================================
+   설정: 최종본을 만들 때만 아래 두 값을 채웁니다.
+   비어 있으면 '미리보기 모드'(예시 데이터, 저장 안 됨)로 동작합니다.
+   ※ service_role(비밀) 키는 절대 넣지 마세요.
+   ========================================================= */
+const SUPABASE_URL = "https://solepzpckhljywjlyukw.supabase.co";
+const SUPABASE_ANON_KEY = "sb_publishable_3Kdw2D1QOmbFFQyPgGZS2w_x6PjiVv5";   // 공개용 열쇠 (비밀 열쇠 아님)
+
+// 주소 끝에 ?demo 를 붙이면 예시 데이터 미리보기 (창고에는 저장되지 않음)
+const DEMO = !SUPABASE_URL || !SUPABASE_ANON_KEY || new URLSearchParams(location.search).has("demo");
+
+/* ---------- 고정 목록 ---------- */
+const REGIONS = ["만세","효행","병점","동탄"];
+const REGION_COLOR = {"만세":"#2563eb","효행":"#c2410c","병점":"#7c3aed","동탄":"#059669"};
+const SCHEDULE_STATUS = ["예정","완료","취소"];
+const EXPENSE_STATUS = ["예정","지출완료"];
+const STATUS_STYLE = {
+  "예정":"color:#1d4ed8;border-color:#bfdbfe;background:#eff6ff",
+  "완료":"color:#047857;border-color:#a7f3d0;background:#ecfdf5",
+  "취소":"color:#6b7280;border-color:#e5e7eb;background:#f9fafb",
+  "품의중":"color:#b45309;border-color:#fde68a;background:#fffbeb",
+  "지출완료":"color:#047857;border-color:#a7f3d0;background:#ecfdf5",
+  "검토중":"color:#1d4ed8;border-color:#bfdbfe;background:#eff6ff",
+  "확정":"color:#047857;border-color:#a7f3d0;background:#ecfdf5",
+  "보류":"color:#6b7280;border-color:#e5e7eb;background:#f9fafb",
+  "섭외 필요":"color:#b42318;border-color:#fecdca;background:#fef3f2",
+  "알아보는 중":"color:#b45309;border-color:#fde68a;background:#fffbeb",
+  "가능":"color:#1d4ed8;border-color:#bfdbfe;background:#eff6ff",
+  "섭외 완료":"color:#047857;border-color:#a7f3d0;background:#ecfdf5",
+  "불가":"color:#6b7280;border-color:#e5e7eb;background:#f9fafb"
+};
+const DOW = ["일","월","화","수","목","금","토"];
+const TABLES = ["schedules","budget_plan","expenses","options","plan_programs","venues"];
+const PLAN_STATUS = ["검토중","확정","보류"];
+const PLACE_STATUS = ["확정","섭외 필요"];
+const VENUE_STATUS = ["알아보는 중","가능","섭외 완료","불가"];
+// 기획 탭 비교 기준: 프로그램에 배정된 금액 (금액이 바뀌면 이 두 줄만 고치면 됩니다)
+// 어린이집·가정 1곳당 연간 참여 목표 횟수 (요약의 참여 횟수 % 계산에 씀)
+const VISITS_PER_PLACE = 7;
+const PROGRAM_BUDGET = 63000000;
+const PROGRAM_BUDGET_NOTE = "총 예산 9,500만원 중 보험료 1,700만원, 물품 제작 1,500만원을 뺀 금액 기준";
+
+/* ---------- 도우미 ---------- */
+function el(tag, attrs, ...kids){
+  const n = document.createElement(tag);
+  let val;
+  if(attrs) for(const [k,v] of Object.entries(attrs)){
+    if(v==null || v===false) continue;
+    if(k==="class") n.className = v;
+    else if(k==="style") n.style.cssText = v;
+    else if(k==="value") val = v;
+    else if(k.startsWith("on") && typeof v==="function") n.addEventListener(k.slice(2), v);
+    else n.setAttribute(k, v===true ? "" : v);
+  }
+  for(const c of kids.flat(Infinity)){
+    if(c==null || c===false) continue;
+    n.append(c instanceof Node ? c : document.createTextNode(String(c)));
+  }
+  if(val!==undefined) n.value = val;
+  return n;
+}
+const fmt = n => (Number(n)||0).toLocaleString("ko-KR");
+const won = n => fmt(n) + "원";
+const pct = (a,b) => b ? Math.round(a/b*1000)/10 : 0;
+const pad = n => String(n).padStart(2,"0");
+function todayStr(){ const d=new Date(); return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
+function dateLabel(s){ if(!s) return ""; const d=new Date(s+"T00:00:00"); return `${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}.(${DOW[d.getDay()]})`; }
+function shortDate(s){ if(!s) return ""; const d=new Date(s+"T00:00:00"); return `${d.getMonth()+1}. ${d.getDate()}.(${DOW[d.getDay()]})`; }
+function hm(t){ return (t||"").slice(0,5); }
+// 날짜 입력 해석: 20270707, 2027-07-07, 2027.7.7, 2027년 7월 7일 모두 허용
+function parseDateInput(s){
+  s = (s||"").trim(); if(!s) return "";
+  let m = s.match(/^(\d{4})\D+(\d{1,2})\D+(\d{1,2})/);
+  if(!m){ const d = s.replace(/\D/g,""); if(d.length===8) m = [null, d.slice(0,4), d.slice(4,6), d.slice(6,8)]; }
+  if(!m) return null;
+  const y=+m[1], mo=+m[2], da=+m[3], dt=new Date(y, mo-1, da);
+  if(y<2000 || y>2100 || dt.getFullYear()!==y || dt.getMonth()!==mo-1 || dt.getDate()!==da) return null;
+  return `${y}-${pad(mo)}-${pad(da)}`;
+}
+function dateKo(iso){ const d=new Date(iso+"T00:00:00"); return `${d.getFullYear()}년 ${pad(d.getMonth()+1)}월 ${pad(d.getDate())}일(${DOW[d.getDay()]})`; }
+function timeLabel(a,b){ a=hm(a); b=hm(b); return a ? (b ? a+"~"+b : a) : ""; }
+function stamp(r){
+  if(!r.updated_at) return "";
+  const d = new Date(r.updated_at);
+  return `${r.updated_by||""} · ${d.getMonth()+1}/${d.getDate()} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+function chip(text){ return el("span",{class:"chip",style:STATUS_STYLE[text]||""}, text); }
+function regionTag(r){ return r ? el("span",null, el("span",{class:"dot",style:"background:"+(REGION_COLOR[r]||"#999")}), r) : ""; }
+function bySchedule(a,b){ return (a.date||"").localeCompare(b.date||"") || hm(a.start_time).localeCompare(hm(b.start_time)); }
+function toast(msg){
+  const t = el("div",{class:"toast"}, msg);
+  document.body.append(t);
+  setTimeout(()=>t.remove(), 2600);
+}
+
+/* =========================================================
+   데이터 연결 (미리보기 / Supabase)
+   ========================================================= */
+function demoApi(){
+  const db = demoData();
+  let seq = 1000;
+  const clone = r => JSON.parse(JSON.stringify(r));
+  return {
+    async list(t){ return clone(db[t]); },
+    async insert(t,row){ const r={...row,id:++seq}; db[t].push(r); return clone(r); },
+    async update(t,id,patch){ const r=db[t].find(x=>x.id===id); Object.assign(r,patch); return clone(r); },
+    async remove(t,id){ db[t]=db[t].filter(x=>x.id!==id); },
+    async currentUser(){ return {email:"미리보기"}; },
+    async signIn(){ return {email:"미리보기"}; },
+    async signOut(){}
+  };
+}
+
+function supabaseApi(){
+  const KEY = "munhwa_sopung_session";
+  let session = null;
+  try{ session = JSON.parse(localStorage.getItem(KEY)); }catch(e){ session = null; }
+  const save = s => { session = s; try{ s ? localStorage.setItem(KEY, JSON.stringify(s)) : localStorage.removeItem(KEY); }catch(e){} };
+
+  async function raw(path, opts={}, auth=true){
+    const headers = Object.assign({"apikey":SUPABASE_ANON_KEY,"Content-Type":"application/json"}, opts.headers||{});
+    if(auth && session) headers["Authorization"] = "Bearer " + session.access_token;
+    const ctrl = new AbortController();
+    const timer = setTimeout(()=>ctrl.abort(), 15000);
+    let res;
+    try{ res = await fetch(SUPABASE_URL + path, {...opts, headers, signal:ctrl.signal}); }
+    catch(e){ throw new Error("서버에 연결하지 못했습니다. 인터넷 연결을 확인하세요."); }
+    finally{ clearTimeout(timer); }
+    return res;
+  }
+  async function parse(res){
+    if(!res.ok){
+      let msg = ""; try{ const j=await res.json(); msg = j.message||j.error_description||j.msg||j.error||""; }catch(e){}
+      const err = new Error(msg || ("오류 " + res.status)); err.status = res.status; throw err;
+    }
+    if(res.status===204) return null;
+    const t = await res.text(); return t ? JSON.parse(t) : null;
+  }
+  async function refresh(){
+    if(!session || !session.refresh_token) return false;
+    const res = await raw("/auth/v1/token?grant_type=refresh_token",{method:"POST",body:JSON.stringify({refresh_token:session.refresh_token})},false);
+    if(!res.ok){ save(null); return false; }
+    const j = await res.json();
+    save({access_token:j.access_token, refresh_token:j.refresh_token, expires_at:Date.now()+(j.expires_in||3600)*1000, user:j.user});
+    return true;
+  }
+  async function call(path, opts={}){
+    if(session && session.expires_at && session.expires_at - Date.now() < 60000) await refresh();
+    let res = await raw(path, opts);
+    if(res.status===401 && await refresh()) res = await raw(path, opts);
+    if(res.status===401){ save(null); location.reload(); }
+    return parse(res);
+  }
+  const strip = row => { const r={...row}; delete r.id; delete r.created_at; return r; };
+  return {
+    async list(t){ return await call(`/rest/v1/${t}?select=*&order=id.asc`) || []; },
+    async insert(t,row){ const r = await call(`/rest/v1/${t}`,{method:"POST",headers:{"Prefer":"return=representation"},body:JSON.stringify(strip(row))}); return r[0]; },
+    async update(t,id,patch){ const r = await call(`/rest/v1/${t}?id=eq.${encodeURIComponent(id)}`,{method:"PATCH",headers:{"Prefer":"return=representation"},body:JSON.stringify(strip(patch))}); return r[0]; },
+    async remove(t,id){ await call(`/rest/v1/${t}?id=eq.${encodeURIComponent(id)}`,{method:"DELETE"}); },
+    async currentUser(){
+      if(!session) return null;
+      try{ const u = await call("/auth/v1/user"); return u && u.email ? u : null; }
+      catch(e){ save(null); return null; }
+    },
+    async signIn(email,password){
+      const res = await raw("/auth/v1/token?grant_type=password",{method:"POST",body:JSON.stringify({email,password})},false);
+      if(!res.ok) throw new Error("이메일 또는 비밀번호가 맞지 않습니다.");
+      const j = await res.json();
+      save({access_token:j.access_token, refresh_token:j.refresh_token, expires_at:Date.now()+(j.expires_in||3600)*1000, user:j.user});
+      return j.user;
+    },
+    async signOut(){ try{ await raw("/auth/v1/logout",{method:"POST"}); }catch(e){} save(null); },
+    async changePassword(pw){ await call("/auth/v1/user",{method:"PUT",body:JSON.stringify({password:pw})}); }
+  };
+}
+
+const api = DEMO ? demoApi() : supabaseApi();
+
+/* ---------- 예시 데이터 (미리보기 전용) ---------- */
+function demoData(){
+  let id = 0;
+  const now = new Date().toISOString();
+  const by = "주무관A";
+  const options = [];
+  const ADDR = {"기관1 교육실":"화성시 ○○로 101 (예시)","기관2 강당":"화성시 ○○로 202 (예시)","기관2 전시실":"화성시 ○○로 202 (예시)",
+    "기관3 창작실":"화성시 ○○길 33 (예시)","기관4 교육실":"화성시 ○○대로 44 (예시)","기관4 야외 정원":"화성시 ○○대로 44 (예시)",
+    "기관5 체육관":"화성시 ○○로 55 (예시)","기관3 다목적실":"화성시 ○○길 33 (예시)","동탄 공연장(예시)":"화성시 동탄○○로 66 (예시)","병점 문화홀(예시)":"화성시 병점○○로 77 (예시)"};
+  const PROGS = [["AI 놀이 체험",["기관1 교육실","기관2 강당"]],["역사 탐험대",["기관2 전시실"]],["미술 놀이터",["기관3 창작실","기관1 교육실"]],
+                 ["환경 교실",["기관4 교육실","기관4 야외 정원"]],["신나는 체육",["기관5 체육관","기관3 다목적실"]],
+                 ["단체공연 관람①",["동탄 공연장(예시)"]],["단체공연 관람②",["병점 문화홀(예시)"]]];
+  const TARGET = {"AI 놀이 체험":30,"역사 탐험대":30,"미술 놀이터":30,"환경 교실":30,"신나는 체육":30,"단체공연 관람①":1,"단체공연 관람②":1};
+  PROGS.forEach(([n,pl])=>options.push({id:++id,kind:"program",name:n,places:pl.map(x=>({name:x,address:ADDR[x]||""})),target:TARGET[n],region:null,children:null}));
+  const progOf = key => PROGS[+key.replace("기관","")-1];
+  const turn = {};   // 같은 프로그램이 여러 장소를 번갈아 쓰도록
+  const nextPlace = key => { const pl = progOf(key)[1]; turn[key] = (turn[key]||0); return pl[turn[key]++ % pl.length]; };
+  const dc = [["어린이집 A","만세",20],["어린이집 B","만세",21],["어린이집 C","만세",18],["만세 가정①","만세",4],
+              ["어린이집 D","효행",18],["어린이집 E","효행",17],["효행 가정①","효행",4],
+              ["어린이집 F","병점",19],["어린이집 G","병점",20],
+              ["어린이집 H","동탄",22],["어린이집 I","동탄",20],["어린이집 J","동탄",23],["동탄 가정①","동탄",3]];
+  dc.forEach(([n,r,c])=>options.push({id:++id,kind:"daycare",name:n,dtype:/가정/.test(n)?"가정":"어린이집",region:r,places:null,children:c}));
+  options.forEach(o=>{o.updated_by=by;o.updated_at=now;});
+
+  const regOf = n => (dc.find(x=>x[0]===n)||[])[1];
+  const kidsOf = list => list.reduce((a,n)=>a+((dc.find(x=>x[0]===n)||[])[2]||0),0);
+  const rows = [
+    ["2027-04-13","10:00","11:30","기관1",["어린이집 A","어린이집 B"],41,"완료","주무관A"],
+    ["2027-04-14","10:00","11:30","기관2",["어린이집 D"],18,"완료","주무관B"],
+    ["2027-04-20","10:30","12:00","기관3",["어린이집 H","동탄 가정①"],25,"완료","주무관C"],
+    ["2027-04-22","10:00","11:00","기관4",["어린이집 F","어린이집 G"],39,"완료","주무관D"],
+    ["2027-04-27","10:00","11:30","기관5",["어린이집 C","만세 가정①"],22,"완료","주무관A"],
+    ["2027-05-06","10:00","11:30","기관6",["어린이집 A","어린이집 B","어린이집 C","어린이집 D","어린이집 E","어린이집 F","어린이집 H","어린이집 I","만세 가정①"],172,"예정","주무관B"],
+    ["2027-05-11","10:00","11:30","기관1",["어린이집 E","효행 가정①"],21,"예정","주무관A"],
+    ["2027-05-13","10:30","12:00","기관2",["어린이집 J"],23,"취소","주무관C"],
+    ["2027-05-18","10:00","11:00","기관3",["어린이집 G"],20,"예정","주무관C"],
+    ["2027-05-20","10:00","11:30","기관4",["어린이집 I","어린이집 J"],43,"예정","주무관D"],
+    ["2027-05-25","10:00","11:30","기관5",["어린이집 E","어린이집 F"],37,"예정","주무관A"],
+    ["2027-05-27","10:00","11:30","기관7",["어린이집 G","어린이집 J","효행 가정①","동탄 가정①"],48,"예정","주무관B"],
+    ["2027-06-03","10:00","11:30","기관1",["어린이집 H"],22,"예정","주무관A"],
+    ["2027-06-08","10:00","11:30","기관2",["어린이집 B","어린이집 C"],39,"예정","주무관B"],
+    ["2027-06-10","10:30","12:00","기관3",["어린이집 D","어린이집 E"],35,"예정","주무관C"]
+  ];
+  const schedules = rows.map((r,k)=>({id:++id,date:r[0],start_time:r[1],end_time:r[2],program:progOf(r[3])[0],
+    place:nextPlace(r[3]),daycares:r[4],regions:REGIONS.filter(g=>r[4].some(n=>regOf(n)===g)),children:kidsOf(r[4]),status:r[6],
+    memo:r[6]==="취소"?"기관 사정으로 6월 중 재조정":"",updated_by:r[7],updated_at:now,canceled_daycares:[]}));
+  // 예시: 5. 6. 단체공연에서 어린이집 I가 참여 취소
+  const ex6 = schedules.find(s=>s.date==="2027-05-06");
+  ex6.canceled_daycares = ["어린이집 I"];
+  ex6.children = kidsOf(ex6.daycares.filter(n=>n!=="어린이집 I"));
+  ex6.memo = "어린이집 I: 원 행사 일정으로 참여 취소";
+
+  const budget_plan = [
+    ["프로그램 운영비",55000000],["공연관람비",32000000],["보험료",3000000],["참여 물품비",4000000],["위원회 수당",1000000]
+  ].map((r,i)=>({id:++id,category:r[0],amount:r[1],sort:i+1,updated_by:by,updated_at:now}));
+
+  const ex = [
+    ["2027-02-24","위원회 수당","어린이집 선정 서면평가 위원 수당(5명)",750000,"지출완료","주무관A","예시"],
+    ["2027-03-17","보험료","배상책임보험 가입",2400000,"지출완료","주무관B",""],
+    ["2027-03-30","참여 물품비","스탬프북·배지·수료증 제작",3600000,"예정","주무관C",""],
+    ["2027-04-30","프로그램 운영비","4월 운영비(기관1~5, 5회)",3000000,"지출완료","주무관A",""],
+    ["2027-05-31","프로그램 운영비","5월 운영비",4800000,"예정","주무관A",""],
+    ["2027-05-06","공연관람비","단체공연 관람①",16000000,"예정","주무관B",""]
+  ];
+  const expenses = ex.map(r=>({id:++id,date:r[0],category:r[1],description:r[2],amount:r[3],status:r[4],memo:r[6],updated_by:r[5],updated_at:now}));
+  // 기획: 프로그램별 산출내역 [항목, 단가, 수량, 단위]
+  const it = a => a.map(([name,price,qty,unit])=>({name,price,qty,unit}));
+  const pp = [
+    ["AI 놀이 체험","기관1","AI",25,30,"확정","확정","기관1 교육실",null,it([["주강사비",300000,1,"회"],["보조강사비",150000,1,"회"],["재료비",6000,25,"명"]]),""],
+    ["역사 탐험대","기관2","역사",25,30,"검토중","확정","기관2 전시실",null,it([["강사비",250000,1,"회"],["활동지·교구",4000,25,"명"],["기념품",2000,25,"명"]]),""],
+    ["미술 놀이터","기관3","예술",20,30,"검토중","확정","기관3 창작실",null,it([["강사비",300000,1,"회"],["재료비",8000,20,"명"]]),"재료비 단가 업체 견적 대기"],
+    ["환경 교실","기관4","환경",25,30,"확정","확정","기관4 교육실",null,it([["강사비",300000,1,"회"],["재료비",4000,25,"명"]]),""],
+    ["신나는 체육","기관5","체육",30,30,"검토중","확정","기관5 체육관",null,it([["강사비",200000,2,"명"],["교구 대여",100000,1,"회"]]),""],
+    ["단체공연 관람①","기관6","공연",200,1,"검토중","섭외 필요","",  "동탄 공연장(예시)",it([["공연료",14000000,1,"식"],["대관료",1500000,1,"회"],["안전요원",100000,5,"명"]]),"동탄·병점 권역 대상"],
+    ["단체공연 관람②","기관7","공연",200,1,"검토중","섭외 필요","",  "병점 문화홀(예시)",it([["공연료",13000000,1,"식"],["대관료",1200000,1,"회"],["안전요원",100000,5,"명"]]),"만세·효행 권역 대상"],
+    ["숲 생태 놀이","","환경",20,10,"보류","섭외 필요","",null,it([["강사비",200000,1,"회"],["재료비",5000,20,"명"]]),"운영기관 미정, 예산 여유 시 추진"]
+  ];
+  const plan_programs = pp.map(r=>({id:++id,name:r[0],institution:r[1],category:r[2],capacity:r[3],sessions:r[4],status:r[5],
+    place_status:r[6],place:r[7],venue:r[8],cost_items:r[9],memo:r[10],updated_by:by,updated_at:now}));
+  const vv = [
+    ["동탄 공연장(예시)","동탄","가능","화성시 동탄○○로 00 (예시 주소)",400,1500000,"1회(3시간) 기준","031-000-0000","대형버스 하차 가능, 주차 50대","5월 평일 오전 대관 가능"],
+    ["병점 문화홀(예시)","병점","알아보는 중","화성시 병점○○길 00 (예시 주소)",300,1200000,"1회(2시간) 기준","031-000-0001","버스 하차 공간 확인 필요",""],
+    ["만세 아트센터(예시)","만세","알아보는 중","화성시 ○○읍 ○○로 00 (예시 주소)",250,900000,"1일 기준","031-000-0002","주차 30대",""],
+    ["효행 다목적홀(예시)","효행","불가","화성시 ○○동 00 (예시 주소)",200,600000,"1회 기준","031-000-0003","","5월 대관 마감"]
+  ];
+  const venues = vv.map(r=>({id:++id,name:r[0],region:r[1],status:r[2],address:r[3],capacity:r[4],fee:r[5],fee_note:r[6],contact:r[7],parking:r[8],memo:r[9],updated_by:by,updated_at:now}));
+  return {schedules,budget_plan,expenses,options,plan_programs,venues};
+}
+
+/* =========================================================
+   상태
+   ========================================================= */
+const S = {
+  schedules:[], budget_plan:[], expenses:[], options:[],
+  user:null, tab:"summary", view:"list", calMonth:null,
+  f:{month:"",region:"",inst:"",status:"",q:""},
+  ef:{cat:"",status:""},
+  loaded:false
+};
+const optNames = kind => S.options.filter(o=>o.kind===kind).map(o=>o.name);
+// 프로그램 장소는 {name:장소명, address:주소} 목록 (글자만 저장된 예전 자료도 읽음)
+// 어린이집·가정 구분 (값이 없던 예전 자료는 이름에 '가정'이 있으면 가정으로 봄)
+const dtypeOf = o => (o && o.dtype) || ((o && /가정/.test(o.name||"")) ? "가정" : "어린이집");
+const placeName = x => typeof x==="string" ? x : ((x && x.name) || "");
+const placeAddr = x => typeof x==="string" ? "" : ((x && x.address) || "");
+const placeObjs = name => { const o = S.options.find(o=>o.kind==="program" && o.name===name); return o && Array.isArray(o.places) ? o.places : []; };
+const placesOf = name => placeObjs(name).map(placeName).filter(Boolean);
+const addressOf = (prog, place) => placeAddr(placeObjs(prog).find(x=>placeName(x)===place));
+// 장소 고르는 칸을 그 프로그램의 장소 목록으로 다시 채움 (장소가 하나뿐이면 자동 선택)
+function fillPlaces(sel, list, cur){
+  const opts = list.slice(); if(cur && !opts.includes(cur)) opts.push(cur);
+  sel.replaceChildren(el("option",{value:""}, list.length ? "장소 선택" : "프로그램을 먼저 고르세요"), ...opts.map(x=>el("option",{value:x},x)));
+  sel.value = opts.includes(cur) ? cur : (list.length===1 ? list[0] : "");
+}
+const regionOf = name => (S.options.find(o=>o.kind==="daycare" && o.name===name)||{}).region || "";
+// 참여 어린이집·가정: dcAll = 등록된 전체, dcCanc = 그중 참여 취소, dcList = 실제 참여(집계 대상)
+const dcAll = s => Array.isArray(s.daycares) ? s.daycares : (s.daycares ? [s.daycares] : []);
+const dcCanc = s => { const c = Array.isArray(s.canceled_daycares) ? s.canceled_daycares : []; return dcAll(s).filter(n=>c.includes(n)); };
+const dcList = s => { const c = dcCanc(s); return dcAll(s).filter(n=>!c.includes(n)); };
+const rgList = s => Array.isArray(s.regions) ? s.regions : [];
+const regionsFor = names => REGIONS.filter(r => (names||[]).some(n => regionOf(n)===r));
+function dcLabel(s, max){
+  const d = dcList(s), c = dcCanc(s).length;
+  const base = (!max || d.length<=max) ? d.join(", ") : d.slice(0,max).join(", ") + ` 외 ${d.length-max}곳`;
+  return base + (c ? ` (취소 ${c}곳)` : "");
+}
+// 표에 쓰는 표시: 참여한 곳은 그대로, 취소한 곳은 사선(취소선)
+function dcCell(s){
+  const all = dcAll(s), canc = dcCanc(s), n = all.length - canc.length;
+  return [regionDots(s), (all.length>1||canc.length) ? el("b",null,`${n}곳 `) : null,
+    canc.length ? el("span",{style:"color:var(--danger);font-size:12px"},`(취소 ${canc.length}) `) : null,
+    all.map((x,i)=>[i?", ":"", canc.includes(x) ? el("span",{class:"dc-x",title:"참여 취소"},x) : x])];
+}
+function regionDots(s){ return rgList(s).map(r=>el("span",{class:"dot",title:r,style:"background:"+(REGION_COLOR[r]||"#999")})); }
+const categories = () => [...S.budget_plan].sort((a,b)=>(a.sort||0)-(b.sort||0)||a.id-b.id).map(b=>b.category);
+function userName(){
+  if(DEMO) return "미리보기";
+  const e = (S.user && S.user.email) || "";
+  return e.split("@")[0];
+}
+
+async function loadAll(){
+  try{
+    const res = await Promise.all(TABLES.map(t=>api.list(t)));
+    TABLES.forEach((t,i)=>S[t]=res[i]||[]);
+    S.loaded = true;
+    if(!S.calMonth) S.calMonth = initialMonth();
+    render();
+  }catch(e){
+    document.getElementById("main").replaceChildren(el("div",{class:"loading"},"불러오지 못했습니다: "+e.message));
+  }
+}
+function initialMonth(){
+  const t = todayStr();
+  const up = S.schedules.filter(s=>s.date>=t && s.status!=="취소").sort(bySchedule)[0];
+  return (up ? up.date : t).slice(0,7);
+}
+
+async function saveRow(table, row, id){
+  row = {...row, updated_by:userName(), updated_at:new Date().toISOString()};
+  if(id){
+    const r = await api.update(table, id, row);
+    const i = S[table].findIndex(x=>x.id===id);
+    if(i>=0) S[table][i] = r;
+  }else{
+    const r = await api.insert(table, row);
+    S[table].push(r);
+  }
+  render();
+}
+async function deleteRow(table, id){
+  await api.remove(table, id);
+  S[table] = S[table].filter(x=>x.id!==id);
+  render();
+}
+
+/* =========================================================
+   모달 (입력 양식 / 확인)
+   ========================================================= */
+function closeModal(){ document.getElementById("modalRoot").replaceChildren(); }
+function openForm(title, fields, init, onSave, onDelete){
+  init = init || {};
+  const inputs = {};
+  const errBox = el("div",{class:"err"});
+  const form = el("form",{class:"form"});
+  for(const f of fields){
+    let inp;
+    const v = init[f.k] ?? f.def ?? "";
+    if(f.type==="multi"){
+      const sel = Array.isArray(init[f.k]) ? init[f.k] : [];
+      const canceled = f.cancelKey && Array.isArray(init[f.cancelKey]) ? init[f.cancelKey] : [];
+      const list = f.options();
+      const count = el("span",{class:"mcount"});
+      inp = el("div",{class:"multi"});
+      const reg = new Map();   // 이름 → {cb, item}
+      // 한 곳 = [체크박스 + 이름 + (아동 수)] + [취소] 버튼(체크된 곳만 보임)
+      const box = (name) => { const o = list.find(x=>x.name===name);
+        const cb = el("input",{type:"checkbox",value:name,checked:sel.includes(name)?true:null});
+        const item = el("div",{class:"mi"+(sel.includes(name)?" on":"")+(canceled.includes(name)?" cx":"")});
+        item._key = (name + " " + ((o && o.region) || "")).replace(/\s/g,"").toLowerCase();
+        reg.set(name, {cb, item});
+        const xb = f.cancelKey ? el("button",{type:"button",class:"xbtn",title:"참여 취소로 표시 (목록에는 남고 집계에서 빠짐)",onclick:e=>{
+          e.preventDefault(); item.classList.toggle("cx"); xb.textContent = item.classList.contains("cx") ? "취소 해제" : "취소";
+          upd(); inp.dispatchEvent(new Event("change"));
+        }}, canceled.includes(name) ? "취소 해제" : "취소") : null;
+        cb.addEventListener("change",()=>{ item.classList.toggle("on", cb.checked); if(!cb.checked){ item.classList.remove("cx"); if(xb) xb.textContent="취소"; } upd(); });
+        item.append(el("label",null, cb, el("span",{class:"nm"},name),
+          o && o.children!=null ? el("span",{style:"color:var(--muted);font-size:12px"},`(${o.children})`) : null), xb);
+        return item; };
+      for(const r of REGIONS){
+        const items = list.filter(o=>o.region===r);
+        if(items.length) inp.append(el("div",{class:"grp"}, regionTag(r)), ...items.map(o=>box(o.name)));
+      }
+      const others = list.filter(o=>!REGIONS.includes(o.region)).map(o=>o.name).concat(sel.filter(n=>!list.some(o=>o.name===n)));
+      if(others.length) inp.append(el("div",{class:"grp"},"기타 · 목록에 없음"), ...others.map(n=>box(n)));
+      // 검색: 보이는 것만 걸러 주고, 체크 상태는 그대로 둠
+      const search = el("input",{type:"search",placeholder:"어린이집·가정 이름이나 권역으로 검색 (예: 햇살, 동탄)",autocomplete:"off",style:"flex:1"});
+      const noMatch = el("div",{class:"mnone",style:"display:none"},"검색 결과가 없습니다.");
+      const chips = el("div",{class:"mchips"});
+      inp.append(noMatch);
+      function filter(){
+        const q = search.value.replace(/\s/g,"").toLowerCase();
+        let grp = null, grpShow = false, any = false;
+        const close = () => { if(grp) grp.style.display = grpShow ? "" : "none"; };
+        [...inp.children].forEach(ch=>{
+          if(ch===noMatch) return;
+          if(ch.classList.contains("grp")){ close(); grp = ch; grpShow = false; return; }
+          const show = !q || ch._key.includes(q);
+          ch.style.display = show ? "" : "none";
+          if(show){ grpShow = true; any = true; }
+        });
+        close();
+        noMatch.style.display = any ? "none" : "";
+      }
+      search.addEventListener("input", filter);
+      search.addEventListener("search", filter);
+      search.addEventListener("keydown", e=>{
+        if(e.key!=="Enter") return;
+        e.preventDefault();   // 엔터로 저장되지 않게
+        const vis = [...inp.querySelectorAll(".mi")].filter(x=>x.style.display!=="none");
+        if(vis.length===1){   // 하나만 남았으면 엔터로 바로 체크
+          const cb = vis[0].querySelector("input");
+          if(!cb.checked){ cb.checked = true; cb.dispatchEvent(new Event("change",{bubbles:true})); }
+          search.value = ""; filter();
+        }
+      });
+      function upd(){
+        const n = inp.querySelectorAll(".mi.on").length, c = inp.querySelectorAll(".mi.on.cx").length;
+        count.textContent = n ? ` (${n-c}곳 참여${c?` · 취소 ${c}곳`:""})` : "";
+        // 고른 곳 모음 (검색 중이어도 항상 보임, ×로 빼기)
+        const picked = [...reg.entries()].filter(([,r])=>r.cb.checked);
+        chips.replaceChildren(...(picked.length ? [el("span",{class:"mchips-l"},"고른 곳")] : []),
+          ...picked.map(([name,r])=>el("span",{class:"mchip"+(r.item.classList.contains("cx")?" cx":"")}, el("span",{class:"t"},name),
+            el("button",{type:"button",title:"선택 해제",onclick:e=>{ e.preventDefault(); r.cb.checked=false; r.cb.dispatchEvent(new Event("change",{bubbles:true})); }},"×"))));
+      }
+      inp._active = () => [...inp.querySelectorAll(".mi.on:not(.cx) input")].map(x=>x.value);
+      inp._count = count; upd();
+      inp._wrap = el("div",{class:"mwrap"},
+        el("div",{style:"display:flex;gap:6px"}, search,
+          el("button",{type:"button",class:"btn sm",onclick:e=>{ e.preventDefault(); search.value=""; filter(); search.focus(); }},"검색 지우기")),
+        chips, inp);
+    }else if(f.type==="strlist"){
+      // 한 줄씩 늘려 가며 적는 목록 (예: 장소 1~3곳)
+      const box = el("div",{class:"slist"});
+      const renum = () => [...box.children].forEach((r,k)=>{ r.firstChild.textContent = (k+1)+"."; });
+      const addLine = val => {
+        const i = el("input",{placeholder:f.ph||"",class:"s1"}); i.value = f.pair ? placeName(val) : (val||"");
+        const i2 = f.pair ? el("input",{placeholder:f.pair.ph||"",class:"s2"}) : null;
+        if(i2) i2.value = placeAddr(val);
+        [i, i2].filter(Boolean).forEach(x=>x.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); addLine("").focus(); } }));
+        const row = el("div",{class:"srow"+(f.pair?" pair":"")}, el("span",{class:"sidx"}), i, i2,
+          el("button",{type:"button",class:"btn sm danger",title:"이 줄 삭제",onclick:()=>{ row.remove(); if(!box.children.length) addLine(""); renum(); }},"×"));
+        box.append(row); renum(); return i;
+      };
+      inp = el("div",null, box, el("button",{type:"button",class:"btn sm",style:"margin-top:6px",onclick:()=>addLine("").focus()},f.addLabel||"+ 추가"));
+      (Array.isArray(v) && v.length ? v : [""]).forEach(x=>addLine(x));
+      inp._list = () => {
+        if(!f.pair) return [...new Set([...box.querySelectorAll("input")].map(i=>i.value.trim()).filter(Boolean))];
+        const seen = new Set(), out = [];
+        [...box.children].forEach(r=>{
+          const n = r.querySelector(".s1").value.trim(), a = r.querySelector(".s2").value.trim();
+          if(n && !seen.has(n)){ seen.add(n); out.push({name:n, address:a}); }
+        });
+        return out;
+      };
+      inp.focus = () => { const i = box.querySelector("input"); if(i) i.focus(); };
+      if(f.pair) inp.prepend(el("div",{class:"srow pair shead"}, el("span",{class:"sidx"}), el("span",{class:"s1"},"장소명"), el("span",{class:"s2"},"주소"), el("span",{style:"width:30px"})));
+    }else if(f.type==="date"){
+      // 숫자 8자리(20270707)로 입력할 수 있는 날짜 칸 + 직접 그리는 달력
+      inp = el("input",{type:"text",inputmode:"numeric",placeholder:"예: 20270707",autocomplete:"off",style:"flex:1"});
+      inp.value = v ? dateKo(v) : "";
+      inp.addEventListener("blur",()=>{ const p=parseDateInput(inp.value); if(p) inp.value = dateKo(p); });
+      inp._wrap = datePicker(inp);
+    }else if(f.type==="time"){
+      // 시·분 고르기 (오전이 위, 오후가 아래)
+      const cur = hm(v), [ch,cm] = cur ? cur.split(":") : ["",""];
+      const hours = []; for(let h=7;h<=21;h++) hours.push(pad(h));
+      const mins = []; for(let m=0;m<60;m+=5) mins.push(pad(m));
+      if(ch && !hours.includes(ch)) hours.push(ch), hours.sort();
+      if(cm && !mins.includes(cm)) mins.push(cm), mins.sort();
+      const hourLabel = h => { h=+h; return h<12 ? `오전 ${h}시` : h===12 ? "오후 12시" : `오후 ${h-12}시`; };
+      const hSel = el("select",{style:"flex:1"}, el("option",{value:""},"시 선택"), hours.map(h=>el("option",{value:h},hourLabel(h))));
+      const mSel = el("select",{style:"width:84px"}, el("option",{value:""},"분"), mins.map(m=>el("option",{value:m},m+"분")));
+      hSel.value = ch; mSel.value = cm;
+      hSel.addEventListener("change",()=>{ if(hSel.value && !mSel.value) mSel.value="00"; if(!hSel.value) mSel.value=""; });
+      inp = { get value(){ return hSel.value ? hSel.value+":"+(mSel.value||"00") : ""; }, focus(){ hSel.focus(); } };
+      inp._wrap = el("div",{style:"display:flex;gap:6px"}, hSel, mSel);
+    }else if(f.type==="select"){
+      const list = (typeof f.options==="function" ? f.options() : f.options).slice();
+      if(v && !list.includes(v)) list.push(v);
+      inp = el("select",null, el("option",{value:""},"선택"), list.map(o=>el("option",{value:o},o)));
+      inp.value = v;
+    }else if(f.type==="textarea"){
+      inp = el("textarea",{rows:2}); inp.value = v;
+    }else if(f.type==="items"){
+      // 산출내역: 항목 × 단가 × 수량 표
+      const body = el("tbody");
+      const sumLine = el("div",{class:"isum"});
+      inp = el("div",{class:"items"},
+        el("table",{class:"itbl"},
+          el("thead",null, el("tr",null, ["항목","단가(원)","수량","단위","금액(원)",""].map(h=>el("th",null,h)))), body),
+        el("div",{style:"display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"},
+          el("button",{type:"button",class:"btn sm",onclick:()=>addRow()},"+ 항목 추가"), el("div",{class:"spacer"}), sumLine));
+      const recalc = () => { [...body.children].forEach(tr=>{ const i=tr._get(); tr._amt.textContent = fmt((i.price||0)*(i.qty||0)); }); inp.dispatchEvent(new Event("input",{bubbles:true})); };
+      function addRow(it){
+        it = it || {};
+        const name = el("input",{placeholder:"예: 강사비"}); name.value = it.name||"";
+        const price = el("input",{type:"number",min:"0",step:"1",placeholder:"단가(원)"}); price.value = it.price ?? "";
+        const qty = el("input",{type:"number",min:"0",step:"any",placeholder:"수량"}); qty.value = it.qty ?? "";
+        const unit = el("input",{placeholder:"명·식·회"}); unit.value = it.unit||"";
+        const amt = el("td",{class:"num"});
+        const tr = el("tr",null, el("td",null,name), el("td",null,price), el("td",null,qty), el("td",null,unit), amt,
+          el("td",null, el("button",{type:"button",class:"btn sm danger",title:"이 줄 삭제",onclick:()=>{ tr.remove(); recalc(); }},"×")));
+        tr._get = () => ({name:name.value.trim(), price:price.value===""?null:Number(price.value), qty:qty.value===""?null:Number(qty.value), unit:unit.value.trim()});
+        tr._amt = amt;
+        body.append(tr); recalc();
+      }
+      body.addEventListener("input", ()=>[...body.children].forEach(tr=>{ const i=tr._get(); tr._amt.textContent = fmt((i.price||0)*(i.qty||0)); }));
+      inp._items = () => [...body.children].map(tr=>tr._get()).filter(i=>i.name || i.price || i.qty);
+      inp._sumLine = sumLine;
+      (Array.isArray(v) && v.length ? v : [{},{},{}]).forEach(addRow);
+    }else{
+      inp = el("input",{type:f.type||"text", min:f.type==="number"?"0":null, step:f.step||null, placeholder:f.ph||null});
+      inp.value = f.type==="time" ? hm(v) : v;
+      if(f.list){
+        const id = "dl_"+f.k+"_"+Date.now();
+        inp.setAttribute("list", id); inp.style.flex = "1";
+        inp._wrap = el("div",{style:"display:flex"}, inp, el("datalist",{id}, f.list().map(o=>el("option",{value:o}))));
+      }
+    }
+    inputs[f.k] = inp;
+    const head = el("span",null,f.label, f.req?el("span",{class:"req"}," *"):"", inp._count||null);
+    form.append(f.type==="multi" || f.type==="items" || f.type==="strlist"
+      ? el("div",{class:"fld"+(f.full?" full":"")}, head, inp._wrap || inp)
+      : el("label",{class:f.full?"full":null}, head, inp._wrap || inp));
+    if(f.help) form.append(el("div",{class:"fhelp"+(f.full?" full":"")}, f.help));
+  }
+  for(const f of fields) if(f.onInput){ form.addEventListener("input",()=>f.onInput(inputs)); form.addEventListener("change",()=>f.onInput(inputs)); f.onInput(inputs); }
+  inputs._childNote = el("span",{style:"color:var(--warn)"});
+  if(inputs.children && inputs.children.parentNode) inputs.children.parentNode.firstChild.append(inputs._childNote);
+  for(const f of fields) if(f.change) inputs[f.k].addEventListener("change",()=>f.change(inputs));
+  const saveBtn = el("button",{class:"btn pri",type:"submit"},"저장");
+  form.addEventListener("submit", async e=>{
+    e.preventDefault();
+    const vals = {};
+    for(const f of fields){
+      if(f.type==="multi"){
+        const v = [...inputs[f.k].querySelectorAll(".mi.on input")].map(c=>c.value);
+        if(f.req && !v.length){ errBox.textContent = `'${f.label}'을(를) 한 곳 이상 고르세요.`; return; }
+        vals[f.k] = v;
+        if(f.cancelKey) vals[f.cancelKey] = [...inputs[f.k].querySelectorAll(".mi.on.cx input")].map(c=>c.value);
+        continue;
+      }
+      if(f.type==="items"){ vals[f.k] = inputs[f.k]._items(); continue; }
+      if(f.type==="strlist"){
+        const v = inputs[f.k]._list();
+        if(f.req && !v.length){ errBox.textContent = `'${f.label}'을(를) 한 개 이상 입력하세요.`; inputs[f.k].focus(); return; }
+        vals[f.k] = v; continue;
+      }
+      let v = inputs[f.k].value.trim();
+      if(f.req && !v){ errBox.textContent = `'${f.label}'을(를) 입력하세요.`; inputs[f.k].focus(); return; }
+      if(f.type==="date" && v){
+        const p = parseDateInput(v);
+        if(!p){ errBox.textContent = `'${f.label}'을(를) 20270707처럼 숫자 8자리로 입력하세요.`; inputs[f.k].focus(); return; }
+        v = p;
+      }
+      if(f.type==="number") v = v==="" ? null : Number(v);
+      else if(v==="") v = null;
+      vals[f.k] = v;
+    }
+    saveBtn.disabled = true; errBox.textContent = "";
+    try{ await onSave(vals); closeModal(); toast("저장했습니다."); }
+    catch(err){ errBox.textContent = "저장하지 못했습니다: " + err.message; saveBtn.disabled = false; }
+  });
+  const foot = el("div",{class:"mfoot"},
+    onDelete ? el("button",{class:"btn danger",type:"button",onclick:async()=>{
+      if(await confirmBox("이 항목을 삭제할까요? 삭제하면 되돌릴 수 없습니다.")){
+        try{ await onDelete(); closeModal(); toast("삭제했습니다."); }catch(err){ errBox.textContent="삭제하지 못했습니다: "+err.message; }
+      }
+    }},"삭제") : null,
+    el("div",{class:"spacer"}),
+    el("button",{class:"btn",type:"button",onclick:closeModal},"취소"),
+    saveBtn);
+  const wrap = el("div",{class:"modal"}, el("h2",null,title), form, errBox, foot);
+  form.append(); // keep
+  const ov = el("div",{class:"ov",onclick:e=>{ if(e.target===ov) closeModal(); }}, wrap);
+  // 저장 버튼이 form 밖에 있으므로 연결
+  saveBtn.setAttribute("form","mform"); form.id = "mform";
+  document.getElementById("modalRoot").replaceChildren(ov);
+  const first = form.querySelector("input,select,textarea"); if(first) first.focus();
+}
+function datePicker(inp){
+  const pop = el("div",{class:"dpop hidden"});
+  let view = "";
+  const close = () => { pop.classList.add("hidden"); document.removeEventListener("mousedown", outside, true); };
+  const outside = e => { if(!wrap.isConnected) return document.removeEventListener("mousedown", outside, true); if(!wrap.contains(e.target)) close(); };
+  function draw(){
+    const [y,m] = view.split("-").map(Number);
+    const sel = parseDateInput(inp.value), t = todayStr();
+    const first = new Date(y,m-1,1), days = new Date(y,m,0).getDate();
+    const move = d => { const n=new Date(y,m-1+d,1); view = n.getFullYear()+"-"+pad(n.getMonth()+1); draw(); };
+    const cells = [];
+    for(let i=0;i<first.getDay();i++) cells.push(el("span"));
+    for(let d=1; d<=days; d++){
+      const ds = `${y}-${pad(m)}-${pad(d)}`, dow = new Date(y,m-1,d).getDay();
+      cells.push(el("button",{type:"button",class:["dd", ds===sel?"on":"", ds===t?"today":"", dow===0?"sun":""].join(" "),
+        onclick:()=>{ inp.value = dateKo(ds); close(); inp.focus(); }}, d));
+    }
+    pop.replaceChildren(
+      el("div",{class:"dtop"},
+        el("button",{type:"button",class:"btn sm",onclick:()=>move(-1)},"◀"),
+        el("b",null,`${y}년 ${m}월`),
+        el("button",{type:"button",class:"btn sm",onclick:()=>move(1)},"▶")),
+      el("div",{class:"dgrid"}, DOW.map(d=>el("span",{class:"dw"},d)), cells),
+      el("div",{style:"text-align:right;margin-top:6px"},
+        el("button",{type:"button",class:"btn sm",onclick:()=>{ inp.value = dateKo(t); close(); }},"오늘")));
+  }
+  const btn = el("button",{type:"button",class:"btn",title:"달력에서 고르기",onclick:e=>{
+    e.preventDefault();
+    if(!pop.classList.contains("hidden")) return close();
+    view = (parseDateInput(inp.value) || todayStr()).slice(0,7);
+    draw(); pop.classList.remove("hidden");
+    document.addEventListener("mousedown", outside, true);
+  }},"달력");
+  const wrap = el("div",{style:"position:relative;display:flex;gap:6px"}, inp, btn, pop);
+  return wrap;
+}
+function confirmBox(msg, okLabel){
+  return new Promise(res=>{
+    const root = document.getElementById("modalRoot");
+    const prev = [...root.childNodes];
+    const done = v => { box.remove(); res(v); };
+    const box = el("div",{class:"ov",style:"z-index:25"},
+      el("div",{class:"modal",style:"width:min(400px,100%)"},
+        el("div",{style:"font-size:14.5px;white-space:pre-line;line-height:1.6"},msg),
+        el("div",{class:"mfoot"}, el("div",{class:"spacer"}),
+          el("button",{class:"btn",onclick:()=>done(false)},"취소"),
+          el("button",{class:okLabel?"btn pri":"btn danger fill",onclick:()=>done(true)},okLabel||"삭제"))));
+    root.append(box);
+  });
+}
+
+/* ---------- 입력 양식 정의 ---------- */
+function scheduleFields(init){
+  return [
+    {k:"date",label:"날짜",type:"date",req:true},
+    {k:"status",label:"상태",type:"select",options:SCHEDULE_STATUS,def:"예정",req:true},
+    {k:"start_time",label:"시작 시간",type:"time"},
+    {k:"end_time",label:"종료 시간",type:"time"},
+    {k:"program",label:"프로그램",type:"select",options:()=>optNames("program"),req:true,
+      change:inp=>fillPlaces(inp.place, placesOf(inp.program.value), inp.place.value)},
+    {k:"place",label:"장소",type:"select",options:()=>placesOf((init||{}).program),
+      help:"프로그램을 고르면 목록 관리에 등록한 그 프로그램의 장소 중에서 고를 수 있습니다."},
+    {k:"children",label:"참여 아동 수(명) · 자동 합계",type:"number",ph:"어린이집·가정을 고르면 자동 계산"},
+    {k:"daycares",label:"참여 어린이집·가정",type:"multi",full:true,req:true,cancelKey:"canceled_daycares",
+      options:()=>S.options.filter(o=>o.kind==="daycare"),
+      change:inp=>{
+        const names = inp.daycares._active();   // 취소한 곳은 합계에서 뺌
+        const known = names.map(n=>S.options.find(o=>o.kind==="daycare"&&o.name===n)).filter(o=>o && o.children!=null);
+        inp.children.value = known.length ? known.reduce((a,o)=>a+(+o.children||0),0) : "";
+        const miss = names.length - known.length;
+        inp.children.title = miss ? `아동 수가 입력되지 않은 곳 ${miss}곳은 합계에서 빠졌습니다` : "";
+        inp._childNote.textContent = miss ? ` · 아동 수 미입력 ${miss}곳 제외` : "";
+      }},
+    {k:"memo",label:"비고",type:"textarea",full:true}
+  ];
+}
+// 일정 상세 보기 팝업 (읽기 전용). [수정]을 눌러야 수정 창이 열림
+function showScheduleDetail(s){
+  const canc = dcCanc(s), all = dcAll(s), act = dcList(s);
+  const optOf = n => S.options.find(o=>o.kind==="daycare" && o.name===n);
+  const item = n => {
+    const o = optOf(n), x = canc.includes(n);
+    return el("div",{class:"ditem"+(x?" x":"")},
+      el("span",{class:"nm"}, n),
+      el("span",{class:"mini"}, `${dtypeOf(o||{name:n})}${o && o.children!=null ? " · "+o.children+"명" : ""}`),
+      x ? el("span",{class:"chip",style:STATUS_STYLE["취소"]},"참여 취소") : null);
+  };
+  // 권역별로 묶어서 전부 보여 줌
+  const groups = REGIONS.map(r=>({r, names:all.filter(n=>regionOf(n)===r)})).filter(g=>g.names.length);
+  const etc = all.filter(n=>!REGIONS.includes(regionOf(n)));
+  if(etc.length) groups.push({r:null, names:etc});
+  const addr = s.place ? addressOf(s.program, s.place) : "";
+  const row = (label, ...v) => [el("div",{class:"dl-l"},label), el("div",{class:"dl-v"}, ...v)];
+  const box = el("div",{class:"modal",style:"width:min(620px,100%)"},
+    el("h2",null,"일정 상세"),
+    el("div",{class:"dl"},
+      row("날짜", dateLabel(s.date)),
+      row("시간", timeLabel(s.start_time,s.end_time) || "-"),
+      row("프로그램", el("b",null, s.program||"-")),
+      row("장소", s.place||"-", addr ? el("div",{class:"mini"}, addr) : null),
+      row("상태", chip(s.status||"예정")),
+      row("참여 아동", (s.children!=null ? s.children : 0)+"명"),
+      row("참여 어린이집·가정",
+        el("div",null, el("b",null,`${act.length}곳 참여`), canc.length ? el("span",{style:"color:var(--danger)"},` · 참여 취소 ${canc.length}곳`) : null),
+        all.length ? groups.map(g=>el("div",{class:"dgroup"},
+          el("div",{class:"dgh"}, g.r ? regionTag(g.r) : "권역 미지정", el("span",{class:"mini"},` ${g.names.length}곳`)),
+          g.names.map(item))) : el("div",{class:"mini"},"없음")),
+      s.memo ? row("비고", el("div",{style:"white-space:pre-line"}, s.memo)) : null,
+      row("최종 수정", el("span",{class:"mini"}, stamp(s)||"-"))),
+    el("div",{class:"mfoot"}, el("div",{class:"spacer"}),
+      el("button",{class:"btn",onclick:closeModal},"닫기"),
+      el("button",{class:"btn pri",onclick:()=>{ closeModal(); editSchedule(s); }},"수정")));
+  const ov = el("div",{class:"ov",onclick:e=>{ if(e.target===ov) closeModal(); }}, box);
+  document.getElementById("modalRoot").replaceChildren(ov);
+}
+function editSchedule(s, presetDate){
+  openForm(s ? "일정 수정" : "일정 추가", scheduleFields(s), s || {date:presetDate||""},
+    vals => {
+      const active = vals.daycares.filter(n=>!vals.canceled_daycares.includes(n));
+      const regions = regionsFor(active.length ? active : vals.daycares);
+      return saveRow("schedules", {...vals, regions}, s && s.id);
+    },
+    s ? () => deleteRow("schedules", s.id) : null);
+}
+function expenseFields(){
+  return [
+    {k:"date",label:"지출(예정)일",type:"date",req:true},
+    {k:"status",label:"처리 상태",type:"select",options:EXPENSE_STATUS,def:"예정",req:true},
+    {k:"category",label:"비목",type:"select",options:categories,req:true},
+    {k:"amount",label:"금액(원)",type:"number",req:true,step:"1"},
+    {k:"description",label:"내용",full:true,ph:"예: 4월 프로그램 운영비(기관1~5)",req:true},
+    {k:"memo",label:"비고",full:true,ph:"품의번호 등"}
+  ];
+}
+function editExpense(x){
+  openForm(x ? "지출 내역 수정" : "지출 내역 추가", expenseFields(), x || {},
+    vals => saveRow("expenses", vals, x && x.id),
+    x ? () => deleteRow("expenses", x.id) : null);
+}
+
+/* =========================================================
+   화면 그리기
+   ========================================================= */
+function render(){
+  document.querySelectorAll("#tabs button").forEach(b=>b.classList.toggle("on", b.dataset.tab===S.tab));
+  if(!S.loaded) return;
+  const views = {summary:viewSummary, schedule:viewSchedule, budget:viewBudget, settings:viewSettings, plan:viewPlan};
+  const main = document.getElementById("main");
+  const keepY = window.scrollY;
+  main.replaceChildren(
+    DEMO ? el("div",{class:"demo-note"},"미리보기 모드입니다. 들어 있는 내용은 모두 예시이며, 입력한 내용은 새로고침하면 사라집니다.") : null,
+    views[S.tab]()
+  );
+  labelTables(main);
+  window.scrollTo(0, keepY);
+}
+// 휴대폰에서 표를 카드로 바꿀 때 쓰도록, 칸마다 제목 이름을 붙여 둠
+function labelTables(root){
+  root.querySelectorAll("table").forEach(t=>{
+    if(t.classList.contains("itbl") || t.classList.contains("keep")) return;
+    t.classList.add("rt");
+    const heads = [...t.querySelectorAll("thead th")].map(th=>th.textContent.trim());
+    // 합계 줄: 첫 칸("합계")을 뺀 숫자 칸에 제목 이름을 붙임 → 휴대폰에서 "편성액 95,000,000"처럼 보임
+    t.querySelectorAll("tfoot tr").forEach(tr=>{
+      let i = 0;
+      [...tr.children].forEach((td,k)=>{
+        const span = +td.getAttribute("colspan")||1;
+        if(k>0 && span===1 && heads[i] && td.textContent.trim()) td.setAttribute("data-label", heads[i].replace(/\(.*?\)/g,""));
+        i += span;
+      });
+    });
+    t.querySelectorAll("tbody tr").forEach(tr=>{
+      let i = 0;
+      [...tr.children].forEach(td=>{
+        const h = heads[i]||"";
+        td.setAttribute("data-label", h);
+        if(h.length > 8) td.classList.add("l2");   // 칸 이름이 길어 두 줄이면 높이 확보
+        i += (+td.getAttribute("colspan")||1);
+      });
+    });
+  });
+}
+
+/* ---------- 예산 계산 ---------- */
+function budgetCalc(){
+  const cats = categories();
+  S.expenses.forEach(x=>{ if(x.category && !cats.includes(x.category)) cats.push(x.category); });
+  const rows = cats.map(c=>{
+    const plan = (S.budget_plan.find(b=>b.category===c)||{}).amount || 0;
+    const xs = S.expenses.filter(x=>x.category===c);
+    const spent = xs.filter(x=>x.status==="지출완료").reduce((a,x)=>a+(+x.amount||0),0);
+    const pend = xs.filter(x=>x.status!=="지출완료").reduce((a,x)=>a+(+x.amount||0),0);
+    return {cat:c, plan, spent, pend, remain:plan-spent, rate:pct(spent,plan), rec:S.budget_plan.find(b=>b.category===c)};
+  });
+  const T = rows.reduce((a,r)=>({plan:a.plan+r.plan,spent:a.spent+r.spent,pend:a.pend+r.pend}),{plan:0,spent:0,pend:0});
+  T.remain = T.plan - T.spent; T.rate = pct(T.spent, T.plan);
+  return {rows, T};
+}
+function rateBar(spent, pend, plan){
+  const a = plan ? Math.min(100, spent/plan*100) : 0;
+  const b = plan ? Math.min(100-a, pend/plan*100) : 0;
+  return el("div",{class:"bar",title:`집행 ${won(spent)} / 예정 ${won(pend)}`},
+    el("span",{class: spent>plan ? "over" : "a", style:`width:${a}%`}),
+    el("span",{class:"b",style:`width:${b}%`}));
+}
+
+/* ---------- 요약 ---------- */
+function viewSummary(){
+  const act = S.schedules.filter(s=>s.status!=="취소");
+  const done = act.filter(s=>s.status==="완료");
+  const kids = act.reduce((a,s)=>a+(+s.children||0),0);
+  const kidsDone = done.reduce((a,s)=>a+(+s.children||0),0);
+  const visits = act.reduce((a,s)=>a+dcList(s).length,0);
+  const visitsDone = done.reduce((a,s)=>a+dcList(s).length,0);
+  const planTotal = S.options.filter(o=>o.kind==="program").reduce((a,o)=>a+(+o.target||0),0);
+  const placeCount = S.options.filter(o=>o.kind==="daycare").length;
+  const visitGoal = placeCount * VISITS_PER_PLACE;
+  const cancel = S.schedules.length - act.length;
+  const {T} = budgetCalc();
+
+  const kpis = el("div",{class:"kpis"},
+    // 큰 글씨 = 완료 기준, 작은 글씨 = 예정 포함
+    kpiPct("프로그램 운영 회차 (완료)", done.length+"회", planTotal ? pct(done.length, planTotal) : null,
+      planTotal ? `연간 계획 ${fmt(planTotal)}회 대비` : "목록 관리에서 프로그램별 계획 횟수를 입력하면 %가 나옵니다",
+      `예정 포함 ${act.length}회 (예정 ${act.length-done.length}${cancel?` · 취소 ${cancel}`:""})`),
+    kpiPct("어린이집·가정 참여 횟수 (완료)", fmt(visitsDone)+"회", visitGoal ? pct(visitsDone, visitGoal) : null,
+      `목표 ${fmt(visitGoal)}회 대비 (${placeCount}곳 × ${VISITS_PER_PLACE}회)`,
+      `예정 포함 ${fmt(visits)}회 (예정 ${fmt(visits-visitsDone)})`),
+    kpi("참여 아동 연인원 (완료)", fmt(kidsDone)+"명", `예정 포함 ${fmt(kids)}명 (예정 ${fmt(kids-kidsDone)})`),
+    kpi("예산 집행률 (집행 예정 미포함)", T.rate+"%", `${won(T.spent)} / ${won(T.plan)}`),
+    kpi("예산 잔액 (집행 예정 반영)", won(T.remain-T.pend), `집행 예정 미반영 시 ${won(T.remain)}${T.pend ? ` (집행 예정 ${won(T.pend)})` : ""}`)
+  );
+
+  const t = todayStr();
+  const up = act.filter(s=>s.status==="예정" && s.date>=t).sort(bySchedule).slice(0,7);
+  const upCard = el("div",{class:"card"},
+    el("h3",null,"다가오는 일정", el("span",{class:"sub"},"예정 상태 기준 7건 · 누르면 상세 보기")),
+    up.length ? el("div",{class:"tbl-wrap"}, el("table",null,
+      el("thead",null, el("tr",null, ["날짜","시간","프로그램·장소","참여","인원"].map((h,i)=>el("th",{class:i===4?"num":null},h)))),
+      el("tbody",null, up.map(s=>el("tr",{style:"cursor:pointer",title:"누르면 상세 보기",onclick:()=>showScheduleDetail(s)},
+        el("td",null,shortDate(s.date)), el("td",null,timeLabel(s.start_time,s.end_time)),
+        el("td",null, el("b",null,s.program||""), s.place ? el("span",{class:"mini"}," "+s.place) : null),
+        el("td",{title:dcLabel(s)}, regionDots(s), " ", dcLabel(s,2)),
+        el("td",{class:"num"}, (s.children||0)+"명")))))) : el("div",{class:"empty"},"예정된 일정이 없습니다."));
+
+  const groupBars = (title, getKeys, list, isRegion, note) => {
+    const m = {};
+    act.forEach(s=>{ let ks=getKeys(s); if(!ks.length) ks=["(미지정)"]; ks.forEach(k=>{ m[k]=m[k]||{d:0,p:0}; s.status==="완료"?m[k].d++:m[k].p++; }); });
+    const keys = list.filter(k=>m[k]).concat(Object.keys(m).filter(k=>!list.includes(k)));
+    const max = Math.max(1, ...keys.map(k=>m[k].d+m[k].p));
+    return el("div",{class:"card"}, el("h3",null,title, note?el("span",{class:"sub"},note):null),
+      keys.length ? keys.map(k=>el("div",{class:"brow"},
+        el("div",{class:"n"}, isRegion?regionTag(k):k),
+        el("div",{class:"bar"}, el("span",{class:"a",style:`width:${m[k].d/max*100}%`}), el("span",{class:"b",style:`width:${m[k].p/max*100}%`})),
+        el("div",{class:"c"}, `${m[k].d+m[k].p}회`))) : el("div",{class:"empty"},"일정이 없습니다."),
+      el("div",{class:"legend"}, el("span",null,el("i",{style:"background:var(--pri)"}),"완료"), el("span",null,el("i",{style:"background:var(--pri-m)"}),"예정")));
+  };
+
+  const {rows} = budgetCalc();
+  const budCard = el("div",{class:"card"}, el("h3",null,"비목별 집행 현황"),
+    rows.map(r=>el("div",{class:"brow",style:"grid-template-columns:110px 1fr 70px"},
+      el("div",{class:"n",title:r.cat},r.cat), rateBar(r.spent,r.pend,r.plan), el("div",{class:"c"},r.rate+"%"))),
+    el("div",{class:"legend"}, el("span",null,el("i",{style:"background:var(--pri)"}),"집행(지출완료)"), el("span",null,el("i",{style:"background:var(--pri-m)"}),"집행 예정")));
+
+  return el("div",null, kpis,
+    el("div",{class:"grid2",style:"margin-bottom:16px"}, upCard, budCard),
+    el("div",{class:"grid2"},
+      programProgressCard(act),
+      groupBars("권역별 어린이집·가정 참여 횟수", s=>dcList(s).map(n=>regionOf(n)||"(권역 미지정)"), REGIONS, true, "참여한 곳 수를 권역별로 셈 (참여 취소 제외)")),
+    placeStatsCard());
+}
+// 프로그램별: 연간 계획 횟수 대비 완료 횟수(%)
+function programProgressCard(act){
+  const progs = S.options.filter(o=>o.kind==="program");
+  const names = progs.map(o=>o.name);
+  act.forEach(s=>{ if(s.program && !names.includes(s.program)) names.push(s.program); });
+  const rows = names.map(n=>{
+    const o = progs.find(x=>x.name===n) || {};
+    const d = act.filter(s=>s.program===n && s.status==="완료").length;
+    const p = act.filter(s=>s.program===n && s.status!=="완료").length;
+    const t = o.target!=null ? +o.target : null;
+    return {n, d, p, t};
+  });
+  const withT = rows.filter(r=>r.t);
+  const TD = withT.reduce((a,r)=>a+r.d,0), TT = withT.reduce((a,r)=>a+r.t,0);
+  const bar = r => {
+    const base = r.t || Math.max(1, ...rows.map(x=>x.d+x.p));
+    return el("div",{class:"bar"},
+      el("span",{class:"a",style:`width:${Math.min(100,r.d/base*100)}%`}),
+      el("span",{class:"b",style:`width:${Math.max(0,Math.min(100-r.d/base*100, r.p/base*100))}%`}));
+  };
+  return el("div",{class:"card"},
+    el("h3",null,"프로그램별 운영 현황", el("span",{class:"sub"},"연간 계획 횟수 대비 완료율 · 장소가 달라도 같은 프로그램이면 합산")),
+    rows.length ? rows.map(r=>el("div",{class:"brow",style:"grid-template-columns:120px 1fr 150px"},
+      el("div",{class:"n",title:r.n}, r.n),
+      bar(r),
+      el("div",{class:"c"}, r.t
+        ? [el("b",{style:"color:var(--text)"}, pct(r.d,r.t)+"%"), ` 완료 ${r.d}/${r.t}회`]
+        : `완료 ${r.d}회 (계획 미입력)`,
+        r.p ? el("div",{style:"font-size:11.5px"}, `예정 ${r.p}회`) : null))) :
+      el("div",{class:"empty"},"목록 관리에 프로그램을 등록하세요."),
+    TT ? el("div",{class:"brow",style:"grid-template-columns:120px 1fr 150px;border-top:1px solid var(--line);padding-top:8px;margin-top:8px;font-weight:700"},
+      el("div",null,"전체"),
+      el("div",{class:"bar"}, el("span",{class:"a",style:`width:${Math.min(100,TD/TT*100)}%`})),
+      el("div",{class:"c"}, el("b",{style:"color:var(--text)"}, pct(TD,TT)+"%"), ` 완료 ${TD}/${TT}회`)) : null,
+    el("div",{class:"legend"}, el("span",null,el("i",{style:"background:var(--pri)"}),"완료"), el("span",null,el("i",{style:"background:var(--pri-m)"}),"예정"), el("span",null,"막대 전체 길이 = 연간 계획 횟수")));
+}
+// 어린이집·가정별 완료·예정·취소 건수 (권역별로 나눔)
+function placeStatsCard(){
+  const stat = new Map();
+  const get = n => { if(!stat.has(n)) stat.set(n,{d:0,p:0,x:0}); return stat.get(n); };
+  S.options.filter(o=>o.kind==="daycare").forEach(o=>get(o.name));
+  S.schedules.forEach(s=>{
+    const canc = dcCanc(s);
+    dcAll(s).forEach(n=>{
+      const r = get(n);
+      if(s.status==="취소" || canc.includes(n)) r.x++;
+      else if(s.status==="완료") r.d++;
+      else r.p++;
+    });
+  });
+  const groups = REGIONS.map(r=>({r, names:[...stat.keys()].filter(n=>regionOf(n)===r)}));
+  const etc = [...stat.keys()].filter(n=>!REGIONS.includes(regionOf(n)));
+  if(etc.length) groups.push({r:"(권역 미지정)", names:etc});
+  const block = g => {
+    const rows = g.names.map(n=>({n, ...stat.get(n)}));
+    const T = rows.reduce((a,r)=>({d:a.d+r.d,p:a.p+r.p,x:a.x+r.x}),{d:0,p:0,x:0});
+    return el("div",{class:"rblock"},
+      el("div",{class:"rhead"}, REGIONS.includes(g.r) ? regionTag(g.r) : g.r, el("span",{class:"sub"}, `${rows.length}곳`)),
+      rows.length ? el("table",{class:"keep st"},
+        el("thead",null, el("tr",null, el("th",null,"어린이집·가정"), ["완료","예정","취소","계"].map(h=>el("th",{class:"num"},h)))),
+        el("tbody",null, rows.map(r=>el("tr",{class:(r.d+r.p+r.x)?null:"zero"},
+          el("td",{class:"nmc",title:r.n}, r.n),
+          el("td",{class:"num c-d"}, r.d||"-"),
+          el("td",{class:"num c-p"}, r.p||"-"),
+          el("td",{class:"num c-x"}, r.x||"-"),
+          el("td",{class:"num"}, el("b",null, r.d+r.p))))),
+        el("tfoot",null, el("tr",null, el("td",null,"소계"),
+          el("td",{class:"num"},T.d), el("td",{class:"num"},T.p), el("td",{class:"num"},T.x), el("td",{class:"num"},T.d+T.p)))) :
+      el("div",{class:"empty"},"등록된 곳이 없습니다."));
+  };
+  return el("div",{class:"card",style:"margin-top:16px"},
+    el("h3",null,"어린이집·가정별 프로그램 현황", el("span",{class:"sub"},"계 = 완료 + 예정 · 취소는 일정 취소와 참여 취소를 합한 건수")),
+    el("div",{class:"rgrid"}, groups.map(block)));
+}
+// 큰 숫자 옆에 % 표시, 아래 두 줄 설명
+function kpiPct(l, v, p, s1, s2){
+  return el("div",{class:"kpi"}, el("div",{class:"l"},l),
+    el("div",{class:"v"}, v, p!=null ? el("span",{class:"kpct"}, p+"%") : null),
+    el("div",{class:"s"}, s1), el("div",{class:"s"}, s2));
+}
+function kpi(l,v,s){ return el("div",{class:"kpi"}, el("div",{class:"l"},l), el("div",{class:"v"},v), el("div",{class:"s"},s)); }
+
+/* ---------- 일정 ---------- */
+function filteredSchedules(){
+  const f = S.f, q = f.q.trim().toLowerCase();
+  return S.schedules.filter(s=>
+    (!f.month || (s.date||"").startsWith(f.month)) &&
+    (!f.region || rgList(s).includes(f.region)) &&
+    (!f.prog || s.program===f.prog) &&
+    (!f.status || s.status===f.status) &&
+    (!q || [s.program,s.place,dcAll(s).join(" "),s.memo].some(v=>(v||"").toLowerCase().includes(q)))
+  ).sort(bySchedule);
+}
+function viewSchedule(){
+  const f = S.f;
+  const months = [...new Set(S.schedules.map(s=>(s.date||"").slice(0,7)).filter(Boolean))].sort();
+  const sel = (key, label, list, fmtFn) => el("select",{onchange:e=>{f[key]=e.target.value;render();}},
+    el("option",{value:""},label), list.map(v=>el("option",{value:v},fmtFn?fmtFn(v):v)));
+  const filters = [
+    S.view==="list" ? sel("month","전체 월",months,m=>`${m.slice(0,4)}년 ${+m.slice(5)}월`) : null,
+    sel("region","전체 권역",REGIONS),
+    sel("prog","전체 프로그램",optNames("program")),
+    sel("status","전체 상태",SCHEDULE_STATUS)
+  ];
+  const search = el("input",{type:"search",placeholder:"검색 (어린이집, 프로그램 등)",style:"width:220px"});
+  search.value = f.q;
+  search.addEventListener("input", e=>{ f.q=e.target.value; clearTimeout(search._t); search._t=setTimeout(()=>{ render(); const s=document.querySelector("input[type=search]"); if(s){s.focus(); s.setSelectionRange(s.value.length,s.value.length);} },300); });
+  const tb = el("div",{class:"toolbar"},
+    el("div",{class:"seg"},
+      el("button",{class:S.view==="list"?"on":null,onclick:()=>{S.view="list";render();}},"목록"),
+      el("button",{class:S.view==="cal"?"on":null,onclick:()=>{S.view="cal";render();}},"달력")),
+    filters, search,
+    el("div",{class:"spacer"}),
+    el("button",{class:"btn",onclick:exportSchedules},"엑셀로 내려받기"),
+    el("button",{class:"btn pri",onclick:()=>editSchedule(null)},"+ 일정 추가"));
+  // 선택값 유지
+  tb.querySelectorAll("select").forEach((s,i)=>{ const keys=(S.view==="list"?["month"]:[]).concat(["region","prog","status"]); s.value=f[keys[i]]||""; });
+  return el("div",null, tb, S.view==="list" ? scheduleList() : scheduleCal());
+}
+function scheduleList(){
+  const list = filteredSchedules();
+  const act = list.filter(s=>s.status!=="취소");
+  return el("div",{class:"card flush"},
+    el("div",{class:"tbl-wrap"}, el("table",null,
+      el("thead",null, el("tr",null,
+        ["날짜","시간","프로그램","장소","참여 어린이집·가정","아동","상태","최종 수정",""].map((h,i)=>el("th",{class:i===5?"num":null},h)))),
+      el("tbody",null, list.length ? list.map(s=>el("tr",{class:s.status==="취소"?"cancel":null},
+        el("td",{class:"strike"},dateLabel(s.date)),
+        el("td",null,timeLabel(s.start_time,s.end_time)),
+        el("td",{class:"wrap strike"},el("b",null,s.program||"")),
+        el("td",{class:"wrap"},s.place||""),
+        el("td",{class:"wrap",style:"min-width:220px"}, dcCell(s)),
+        el("td",{class:"num"}, s.children!=null?s.children:""),
+        el("td",null, chip(s.status||"예정")),
+        el("td",{class:"meta",title:s.memo||""}, stamp(s)),
+        el("td",null, el("div",{class:"acts"},
+          el("button",{class:"btn sm",onclick:()=>editSchedule(s)},"수정"))))) :
+        el("tr",null, el("td",{colspan:9,class:"empty"},"조건에 맞는 일정이 없습니다."))),
+      list.length ? el("tfoot",null, el("tr",null,
+        el("td",{colspan:5},`합계 ${list.length}건 (취소 제외 프로그램 ${act.length}회 · 어린이집·가정 참여 ${act.reduce((a,s)=>a+dcList(s).length,0)}회)`),
+        el("td",{class:"num"}, fmt(act.reduce((a,s)=>a+(+s.children||0),0))),
+        el("td",{colspan:3}))) : null)));
+}
+// 달력에서 날짜·일정을 누르면: 그날을 고르고 아래 상세 표로 이동 (수정 창은 열지 않음)
+function pickDay(ds, id){
+  S.calDay = ds; S.calPick = id || null;
+  if(!ds.startsWith(S.calMonth)) S.calMonth = ds.slice(0,7);   // 앞뒤 달 날짜를 누르면 그 달로 이동
+  render();
+  const d = document.getElementById("dayDetail");
+  if(d) setTimeout(()=>d.scrollIntoView({behavior:"smooth", block:"nearest"}), 30);
+}
+function scheduleCal(){
+  const [y,m] = S.calMonth.split("-").map(Number);
+  const first = new Date(y, m-1, 1);
+  const start = new Date(first); start.setDate(1 - first.getDay());
+  const t = todayStr();
+  const list = filteredSchedules();
+  const move = d => { const n=new Date(y, m-1+d, 1); S.calMonth = n.getFullYear()+"-"+pad(n.getMonth()+1); S.calDay = null; render(); };
+  // 선택한 날: 이 달 안이면 유지, 아니면 오늘(이 달일 때) 또는 이 달 첫 일정일
+  if(!S.calDay || !S.calDay.startsWith(S.calMonth)){
+    const firstEv = list.filter(s=>(s.date||"").startsWith(S.calMonth)).sort(bySchedule)[0];
+    S.calDay = t.startsWith(S.calMonth) ? t : (firstEv ? firstEv.date : null);
+  }
+  const stCls = s => s.status==="취소" ? "st-x" : s.status==="완료" ? "st-d" : "st-p";
+  const edge = s => rgList(s).length===1 ? REGION_COLOR[rgList(s)[0]] : "#64716d";
+  const cells = [];
+  for(let i=0;i<42;i++){
+    const d = new Date(start); d.setDate(start.getDate()+i);
+    const ds = d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate());
+    const out = d.getMonth()!==m-1;
+    if(i>=35 && out && cells.length%7===0) break;
+    const evs = list.filter(s=>s.date===ds);
+    cells.push(el("div",{class:["d", out?"out":"", ds===t?"today":"", ds===S.calDay?"sel":"", d.getDay()===0?"sun":"", d.getDay()===6?"sat":""].join(" "),
+        onclick:()=>pickDay(ds)},
+      el("div",{class:"dtopline"}, el("span",{class:"n"}, d.getDate()), evs.length ? el("span",{class:"dcnt"}, evs.length+"건") : null),
+      evs.map(s=>{
+        const c = dcCanc(s).length;
+        return el("div",{class:"ev2 "+stCls(s), style:"border-left-color:"+edge(s),
+            title:`${timeLabel(s.start_time,s.end_time)} ${s.program||""}${s.place?" @ "+s.place:""}\n참여: ${dcLabel(s)}\n아동 ${s.children||0}명 · ${s.status}\n(누르면 아래에 자세히 보기)`,
+            onclick:e=>{ e.stopPropagation(); pickDay(s.date, s.id); }},
+          el("div",{class:"ev-t"}, hm(s.start_time) ? el("span",{class:"ev-h"},hm(s.start_time)) : null, el("b",null, s.program||"")),
+          s.place ? el("div",{class:"ev-p"}, s.place) : null,
+          el("div",{class:"ev-m"}, `${dcList(s).length}곳 · ${s.children||0}명`, c ? el("span",{style:"color:var(--danger)"},` · 취소 ${c}`) : null,
+            s.status!=="예정" ? el("span",{class:"ev-s"}, s.status) : null));
+      })));
+  }
+
+  // 선택한 날 자세히 보기
+  const dayEvs = S.calDay ? list.filter(s=>s.date===S.calDay).sort(bySchedule) : [];
+  const detail = el("div",{class:"card",id:"dayDetail"},
+    el("h3",null, S.calDay ? dateLabel(S.calDay)+" 일정" : "날짜를 고르세요",
+      S.calDay ? el("span",{class:"sub"}, `${dayEvs.length}건`) : null,
+      el("div",{class:"spacer"}),
+      S.calDay ? el("button",{class:"btn sm pri",onclick:()=>editSchedule(null, S.calDay)},"+ 이 날 일정 추가") : null),
+    !S.calDay ? el("div",{class:"empty"},"달력에서 날짜를 누르면 그날 일정을 자세히 볼 수 있습니다.") :
+    dayEvs.length ? el("div",{class:"tbl-wrap"}, el("table",null,
+      el("thead",null, el("tr",null, ["시간","프로그램","장소","참여 어린이집·가정","아동","상태",""].map((h,i)=>el("th",{class:i===4?"num":null},h)))),
+      el("tbody",null, dayEvs.map(s=>el("tr",{class:[s.status==="취소"?"cancel":"", s.id===S.calPick?"picked":""].join(" ").trim()||null},
+        el("td",null,timeLabel(s.start_time,s.end_time)),
+        el("td",{class:"wrap strike"},el("b",null,s.program||"")),
+        el("td",{class:"wrap"},s.place||""),
+        el("td",{class:"wrap",style:"min-width:240px"}, dcCell(s)),
+        el("td",{class:"num"}, s.children!=null ? s.children+"명" : ""),
+        el("td",null, chip(s.status||"예정")),
+        el("td",null, el("button",{class:"btn sm",onclick:()=>editSchedule(s)},"수정"))))))) :
+    el("div",{class:"empty"},"이 날은 일정이 없습니다."));
+
+  return el("div",null,
+    el("div",{class:"card"},
+      el("div",{class:"calhead"},
+        el("button",{class:"btn sm",onclick:()=>move(-1)},"◀"),
+        el("b",null,`${y}년 ${m}월`),
+        el("button",{class:"btn sm",onclick:()=>move(1)},"▶"),
+        el("button",{class:"btn sm",onclick:()=>{S.calMonth=todayStr().slice(0,7);S.calDay=null;render();}},"이번 달"),
+        el("div",{class:"spacer"}),
+        el("div",{class:"legend",style:"margin:0;flex-wrap:wrap"},
+          el("span",null,el("i",{style:"background:#eef4ff;border:1px solid #bfdbfe"}),"예정"),
+          el("span",null,el("i",{style:"background:#ecfdf5;border:1px solid #a7f3d0"}),"완료"),
+          el("span",null,el("i",{style:"background:#f3f4f6;border:1px solid #e5e7eb"}),"취소"),
+          el("span",{style:"margin-left:8px"},"왼쪽 선:"),
+          REGIONS.map(r=>el("span",null,el("i",{style:"background:"+REGION_COLOR[r]}),r)),
+          el("span",null,el("i",{style:"background:#64716d"}),"여러 권역"))),
+      el("div",{class:"cal"}, DOW.map((d,i)=>el("div",{class:"dh"+(i===0?" sun":i===6?" sat":"")},d)), cells),
+      el("div",{class:"legend"},"날짜나 일정을 누르면 아래에 그날 일정이 자세히 나옵니다. 고치려면 아래 표의 [수정]을 누르세요.")),
+    detail);
+}
+function exportSchedules(){
+  const list = filteredSchedules();
+  const act = list.filter(s=>s.status!=="취소");
+  const rows = [["날짜","시작","종료","프로그램","장소","참여 어린이집·가정","참여 수(곳)","참여 취소한 곳","권역","아동 수(명)","상태","비고","최종 수정자","최종 수정일시"]]
+    .concat(list.map(s=>[dt(s.date),hm(s.start_time),hm(s.end_time),s.program,s.place,dcList(s).join(", "),dcList(s).length,dcCanc(s).join(", "),rgList(s).join(", "),num(s.children),s.status,s.memo,s.updated_by,stampText(s)]));
+  rows.push([`합계 ${list.length}건 (취소 제외 프로그램 ${act.length}회)`,null,null,null,null,"어린이집·가정 참여 횟수(취소 제외)",act.reduce((a,s)=>a+dcList(s).length,0),null,null,act.reduce((a,s)=>a+(+s.children||0),0)]);
+  downloadXLSX("문화소풍_일정_"+todayStr()+".xlsx",
+    [{name:"일정", rows, widths:[14,7,7,20,20,40,10,24,16,11,8,24,12,20], bold:[rows.length-1]}]);
+}
+
+/* ---------- 예산 ---------- */
+function viewBudget(){
+  const {rows, T} = budgetCalc();
+  const kpis = el("div",{class:"kpis"},
+    kpi("총 편성액", won(T.plan), `${rows.length}개 비목`),
+    kpi("집행액 (지출완료)", won(T.spent), `집행률 ${T.rate}%`),
+    kpi("집행 예정", won(T.pend), ""),
+    kpi("잔액 (집행 예정 반영)", won(T.remain-T.pend), `집행 예정 미반영 시 ${won(T.remain)}`));
+
+  const planTable = el("div",{class:"card"},
+    el("h3",null,"비목별 편성·집행 현황", el("span",{class:"sub"},"편성액은 칸에 바로 고쳐 쓰고 '저장'을 누르세요")),
+    el("div",{class:"tbl-wrap"}, el("table",null,
+      el("thead",null, el("tr",null, ["비목","편성액(원)","집행액","집행 예정","잔액","집행률",""].map((h,i)=>el("th",{class:(i>=1&&i<=4)?"num":null},h)))),
+      el("tbody",null, rows.map(r=>{
+        const inp = el("input",{type:"text",inputmode:"numeric",style:"width:140px;text-align:right"});
+        inp.value = fmt(r.plan);
+        const num = () => Number(inp.value.replace(/[^0-9]/g,""))||0;
+        inp.addEventListener("input",()=>{ const p=inp.value.length-inp.selectionStart; inp.value = inp.value.replace(/[^0-9]/g,"") ? fmt(num()) : ""; const c=Math.max(0,inp.value.length-p); inp.setSelectionRange(c,c); });
+        const sv = el("button",{class:"btn sm pri hidden",onclick:async()=>{
+          try{
+            const v = num();
+            if(r.rec) await saveRow("budget_plan",{category:r.cat,amount:v,sort:r.rec.sort},r.rec.id);
+            else await saveRow("budget_plan",{category:r.cat,amount:v,sort:S.budget_plan.length+1});
+            toast("편성액을 저장했습니다.");
+          }catch(e){ toast("저장하지 못했습니다: "+e.message); }
+        }},"저장");
+        inp.addEventListener("input",()=>sv.classList.toggle("hidden", num()===r.plan));
+        const used = S.expenses.some(x=>x.category===r.cat);
+        return el("tr",null,
+          el("td",null, el("b",null,r.cat)),
+          el("td",{class:"num"}, inp),
+          el("td",{class:"num"}, fmt(r.spent)),
+          el("td",{class:"num"}, fmt(r.pend)),
+          el("td",{class:"num",style:r.remain<0?"color:var(--danger)":null}, fmt(r.remain)),
+          el("td",null, el("div",{style:"display:flex;align-items:center;gap:8px"}, rateBar(r.spent,r.pend,r.plan), el("span",{style:"font-size:12.5px;color:var(--muted)"}, r.rate+"%"))),
+          el("td",null, el("div",{class:"acts"}, sv,
+            r.rec ? el("button",{class:"btn sm danger",title:used?"지출 내역이 있는 비목은 삭제할 수 없습니다":"비목 삭제",disabled:used?true:null,onclick:async()=>{
+              if(await confirmBox(`'${r.cat}' 비목을 삭제할까요?`)){ try{ await deleteRow("budget_plan",r.rec.id); toast("삭제했습니다."); }catch(e){ toast("삭제하지 못했습니다: "+e.message); } }
+            }},"삭제") : null)));
+      })),
+      el("tfoot",null, el("tr",null,
+        el("td",null,"합계"), el("td",{class:"num"},fmt(T.plan)), el("td",{class:"num"},fmt(T.spent)), el("td",{class:"num"},fmt(T.pend)),
+        el("td",{class:"num"},fmt(T.remain)), el("td",null,T.rate+"%"), el("td"))))),
+    el("div",{style:"margin-top:10px"}, el("button",{class:"btn sm",onclick:()=>openForm("비목 추가",
+      [{k:"category",label:"비목 이름",req:true,ph:"예: 홍보물 제작비"},{k:"amount",label:"편성액(원)",type:"number",step:"1"}], {},
+      vals=>{ if(categories().includes(vals.category)) throw new Error("이미 있는 비목입니다."); return saveRow("budget_plan",{category:vals.category,amount:vals.amount||0,sort:S.budget_plan.length+1}); })},"+ 비목 추가")));
+
+  // 지출 내역
+  const ef = S.ef;
+  const xs = S.expenses.filter(x=>(!ef.cat||x.category===ef.cat)&&(!ef.status||x.status===ef.status))
+    .sort((a,b)=>(b.date||"").localeCompare(a.date||"")||b.id-a.id);
+  const catSel = el("select",{onchange:e=>{ef.cat=e.target.value;render();}}, el("option",{value:""},"전체 비목"), categories().map(c=>el("option",{value:c},c)));
+  catSel.value = ef.cat;
+  const stSel = el("select",{onchange:e=>{ef.status=e.target.value;render();}}, el("option",{value:""},"전체 상태"), EXPENSE_STATUS.map(c=>el("option",{value:c},c)));
+  stSel.value = ef.status;
+  const sum = xs.reduce((a,x)=>a+(+x.amount||0),0);
+  const exCard = el("div",{class:"card"},
+    el("h3",null,"지출 내역", el("span",{class:"sub"},"'지출완료'만 집행액에 들어갑니다")),
+    el("div",{class:"toolbar"}, catSel, stSel, el("div",{class:"spacer"}),
+      el("button",{class:"btn",onclick:exportExpenses},"엑셀로 내려받기"),
+      el("button",{class:"btn pri",onclick:()=>editExpense(null)},"+ 지출 추가")),
+    el("div",{class:"tbl-wrap"}, el("table",null,
+      el("thead",null, el("tr",null, ["일자","비목","내용","금액(원)","상태","비고","최종 수정",""].map((h,i)=>el("th",{class:i===3?"num":null},h)))),
+      el("tbody",null, xs.length ? xs.map(x=>el("tr",null,
+        el("td",null,dateLabel(x.date)), el("td",null,x.category||""), el("td",{class:"wrap"},x.description||""),
+        el("td",{class:"num"},fmt(x.amount)), el("td",null,chip(x.status||"예정")),
+        el("td",{class:"wrap"},x.memo||""), el("td",{class:"meta"},stamp(x)),
+        el("td",null, el("button",{class:"btn sm",onclick:()=>editExpense(x)},"수정")))) :
+        el("tr",null, el("td",{colspan:8,class:"empty"},"지출 내역이 없습니다."))),
+      xs.length ? el("tfoot",null, el("tr",null, el("td",{colspan:3},`합계 ${xs.length}건`), el("td",{class:"num"},fmt(sum)), el("td",{colspan:4}))) : null)));
+  return el("div",null, kpis, planTable, exCard, insuranceCard());
+}
+function exportExpenses(){
+  const {rows,T} = budgetCalc();
+  const xs = [...S.expenses].sort((a,b)=>(a.date||"").localeCompare(b.date||""));
+  const s1 = [["비목","편성액(원)","집행액(원)","집행 예정(원)","잔액(원)","집행률(%)"]]
+    .concat(rows.map(r=>[r.cat,r.plan,r.spent,r.pend,r.remain,r.rate]));
+  s1.push(["합계",T.plan,T.spent,T.pend,T.remain,T.rate]);
+  const s2 = [["일자","비목","내용","금액(원)","상태","비고","최종 수정자","최종 수정일시"]]
+    .concat(xs.map(x=>[dt(x.date),x.category,x.description,num(x.amount),x.status,x.memo,x.updated_by,stampText(x)]));
+  s2.push([`합계 ${xs.length}건`,null,null,xs.reduce((a,x)=>a+(+x.amount||0),0)]);
+  downloadXLSX("문화소풍_예산_"+todayStr()+".xlsx", [
+    {name:"비목별 현황", rows:s1, widths:[18,16,16,16,16,11], bold:[s1.length-1]},
+    {name:"지출 내역", rows:s2, widths:[14,16,40,15,10,24,12,20], bold:[s2.length-1]}
+  ]);
+}
+
+/* ---------- 목록 관리 ---------- */
+function viewSettings(){
+  // fields: 이 목록에서 함께 입력하는 칸들
+  const card = (kind, title, help, fields, extraOf) => {
+    const items = S.options.filter(o=>o.kind===kind);
+    if(kind==="daycare") items.sort((a,b)=>REGIONS.indexOf(a.region)-REGIONS.indexOf(b.region) || a.id-b.id);
+    const ins = {};
+    const addInputs = fields.map(f=>{
+      let x;
+      if(f.type==="select") x = el("select",null, f.options.map(r=>el("option",{value:r},r)));
+      else x = el("input",{type:f.type==="number"?"number":"text",min:f.type==="number"?"0":null,placeholder:f.ph,style:f.w?`flex:0 0 ${f.w}px;width:${f.w}px`:null});
+      ins[f.k] = x; return x;
+    });
+    const pick = src => { const r={kind}; fields.forEach(f=>{ let v=src[f.k]; if(typeof v==="string") v=v.trim(); r[f.k] = f.type==="number" ? (v===""||v==null?null:Number(v)) : (v||null); }); return r; };
+    const add = async()=>{
+      const row = pick(Object.fromEntries(fields.map(f=>[f.k, ins[f.k].value])));
+      if(!row.name) return ins.name.focus();
+      if(items.some(o=>o.name===row.name)) return toast("이미 있는 이름입니다.");
+      try{ await saveRow("options", {region:null, places:null, children:null, ...row}); toast("추가했습니다."); }
+      catch(e){ toast("추가하지 못했습니다: "+e.message); }
+    };
+    addInputs.forEach(x=>x.addEventListener("keydown",e=>{ if(e.key==="Enter"){ e.preventDefault(); add(); }}));
+    return el("div",{class:"card"},
+      el("h3",null,title, el("span",{class:"sub"},items.length+"개")),
+      el("div",{style:"color:var(--muted);font-size:12.5px;margin:-6px 0 8px"},help),
+      el("ul",{class:"olist"}, items.length ? items.map(o=>el("li",null,
+        kind==="daycare" ? regionTag(o.region) : null,
+        el("span",{class:"nm"}, o.name, extraOf(o) ? el("span",{style:"color:var(--muted);margin-left:8px;font-size:12.5px"}, extraOf(o)) : null),
+        el("button",{class:"btn sm",onclick:()=>openForm(title+" 수정",
+          fields.map(f=>({...f, label:f.label, req:f.k==="name"||f.req, ph:f.ph})), kind==="daycare" ? {...o, dtype:dtypeOf(o)} : o,
+          vals=>saveRow("options",{region:null, places:null, children:null, ...pick(vals)},o.id))},"수정"),
+        el("button",{class:"btn sm danger",onclick:async()=>{
+          if(await confirmBox(`'${o.name}'을(를) 목록에서 지울까요? 이미 입력한 일정·지출 내역은 그대로 남습니다.`)){
+            try{ await deleteRow("options",o.id); toast("삭제했습니다."); }catch(e){ toast("삭제하지 못했습니다: "+e.message); }
+          }}},"삭제"))) : el("li",{class:"empty",style:"justify-content:center"},"아직 없습니다.")),
+      el("div",{class:"addrow"}, addInputs, el("button",{class:"btn pri",onclick:add},"추가")));
+  };
+  return el("div",{class:"grid2"},
+    programCard(),
+    card("daycare","참여 어린이집·가정",
+      "일정에서 고르면 여기 적은 아동 수가 자동으로 더해집니다. 가정보육은 '만세 가정①'처럼 익명으로 적어 주세요.",
+      [{k:"name",label:"이름",ph:"어린이집·가정 이름"},{k:"dtype",label:"구분",type:"select",options:["어린이집","가정"],req:true,w:86},{k:"region",label:"권역",type:"select",options:REGIONS,req:true,w:80},{k:"children",label:"아동 수(명)",type:"number",ph:"아동 수",w:84}],
+      o => `${dtypeOf(o)} · ${o.children!=null ? o.children+"명" : "아동 수 미입력"}`));
+}
+
+// 프로그램 목록: 이름 + 진행 장소 여러 곳
+function programFormFields(){
+  return [
+    {k:"name",label:"프로그램명",req:true,ph:"예: AI 놀이 체험"},
+    {k:"target",label:"연간 운영 계획 횟수(회)",type:"number",ph:"예: 30"},
+    {k:"places",label:"진행 장소와 주소",type:"strlist",full:true,req:true,ph:"예: ○○센터 2층 교육실",addLabel:"+ 장소 추가",
+      pair:{ph:"예: 화성시 ○○로 123"},
+      help:"같은 프로그램을 여러 기관·장소에서 운영하면 한 줄에 한 곳씩 적으세요. 주소는 보험 문자에 들어갑니다."}
+  ];
+}
+function editProgramOption(o){
+  const items = S.options.filter(x=>x.kind==="program");
+  openForm(o ? "프로그램 수정" : "프로그램 추가", programFormFields(), o || {},
+    vals => {
+      if(items.some(x=>x.name===vals.name && (!o || x.id!==o.id))) throw new Error("이미 있는 프로그램입니다.");
+      return saveRow("options", {kind:"program", name:vals.name, places:vals.places, target:vals.target, region:null, children:null}, o && o.id);
+    },
+    o ? () => deleteRow("options", o.id) : null);
+}
+function programCard(){
+  const items = S.options.filter(o=>o.kind==="program");
+  const used = n => S.schedules.filter(s=>s.program===n && s.status!=="취소").length;
+  return el("div",{class:"card"},
+    el("h3",null,"프로그램", el("span",{class:"sub"},items.length+"개"), el("div",{class:"spacer"}),
+      el("button",{class:"btn sm pri",onclick:()=>editProgramOption(null)},"+ 프로그램 추가")),
+    el("div",{style:"color:var(--muted);font-size:12.5px;margin:-6px 0 8px"},
+      "일정을 추가할 때 여기 프로그램 중에서 고르고, 그 프로그램의 장소 중에서 고릅니다."),
+    el("ul",{class:"olist"}, items.length ? items.map(o=>el("li",{style:"align-items:flex-start"},
+      el("div",{style:"flex:1;min-width:0"},
+        el("div",null, el("b",null,o.name), el("span",{class:"mini",style:"margin-left:6px"}, `연간 계획 ${o.target!=null ? o.target+"회" : "미입력"} · 일정 ${used(o.name)}회`)),
+        el("div",{style:"margin-top:4px"}, (o.places||[]).length ? o.places.map(x=>el("div",{class:"pline"},
+          el("span",{class:"vtag"},placeName(x)),
+          placeAddr(x) ? el("span",{class:"mini"},placeAddr(x)) : el("span",{class:"mini",style:"color:var(--warn)"},"주소 미입력"))) : el("span",{class:"mini"},"장소 미입력"))),
+      el("button",{class:"btn sm",onclick:()=>editProgramOption(o)},"수정"),
+      el("button",{class:"btn sm danger",onclick:async()=>{
+        if(await confirmBox(`'${o.name}'을(를) 목록에서 지울까요? 이미 입력한 일정은 그대로 남습니다.`)){
+          try{ await deleteRow("options",o.id); toast("삭제했습니다."); }catch(e){ toast("삭제하지 못했습니다: "+e.message); }
+        }}},"삭제"))) : el("li",{class:"empty",style:"justify-content:center"},"아직 없습니다.")));
+}
+
+/* ---------- 기획 ---------- */
+const itemsOf = p => Array.isArray(p.cost_items) ? p.cost_items : [];
+const perCost = p => itemsOf(p).reduce((a,i)=>a+(+i.price||0)*(+i.qty||0),0);
+const totalCost = p => perCost(p) * (+p.sessions||0);
+const perHead = p => (+p.capacity) ? Math.round(perCost(p)/(+p.capacity)) : null;
+const itemsText = p => itemsOf(p).map(i=>`${i.name||"(항목)"} ${fmt(i.price)}원×${i.qty??0}${i.unit||""}`).join(" + ");
+
+function programFields(){
+  return [
+    {k:"name",label:"프로그램명",req:true,ph:"예: AI 놀이 체험"},
+    {k:"status",label:"기획 상태",type:"select",options:PLAN_STATUS,def:"검토중",req:true},
+    {k:"institution",label:"운영기관",ph:"직접 입력하거나 등록된 장소에서 고르기",list:()=>[...new Set(S.options.filter(o=>o.kind==="program").flatMap(o=>(o.places||[]).map(placeName)))]},
+    {k:"category",label:"분야",ph:"예: AI·역사·예술·환경·체육·공연",list:()=>[...new Set(["AI","역사","예술","환경","체육","공연",...S.plan_programs.map(p=>p.category).filter(Boolean)])]},
+    {k:"capacity",label:"1회 참여 가능 인원(명)",type:"number"},
+    {k:"sessions",label:"계획 운영 횟수(회)",type:"number"},
+    {k:"cost_items",label:"1회당 산출내역",type:"items",full:true,
+      onInput:inp=>{
+        const items = inp.cost_items._items();
+        const per = items.reduce((a,i)=>a+(i.price||0)*(i.qty||0),0);
+        const cap = Number(inp.capacity.value)||0, ses = Number(inp.sessions.value)||0;
+        inp.cost_items._sumLine.textContent = `1회당 ${won(per)}` + (cap?` · 1인당 ${won(Math.round(per/cap))}`:"") + (ses?` · 총 ${won(per*ses)} (${ses}회)`:"");
+      }},
+    {k:"place_status",label:"장소",type:"select",options:PLACE_STATUS,def:"확정",req:true},
+    {k:"place",label:"장소명(확정된 경우)",ph:"예: ○○센터 2층 교육실"},
+    {k:"venue",label:"대관 후보 장소(섭외 필요한 경우)",type:"select",options:()=>S.venues.map(v=>v.name),full:true,
+      help:"아래 '대관 장소 후보'에 등록한 곳 중에서 고릅니다."},
+    {k:"memo",label:"비고",type:"textarea",full:true}
+  ];
+}
+function editProgram(p){
+  openForm(p ? "기획 프로그램 수정" : "기획 프로그램 추가", programFields(), p || {},
+    vals => saveRow("plan_programs", vals, p && p.id),
+    p ? () => deleteRow("plan_programs", p.id) : null);
+}
+function venueFields(){
+  return [
+    {k:"name",label:"장소명",req:true,ph:"예: ○○아트홀 대공연장"},
+    {k:"status",label:"섭외 상태",type:"select",options:VENUE_STATUS,def:"알아보는 중",req:true},
+    {k:"region",label:"권역",type:"select",options:REGIONS},
+    {k:"capacity",label:"수용 인원(명)",type:"number"},
+    {k:"address",label:"주소",full:true},
+    {k:"fee",label:"대관료(원)",type:"number",step:"1"},
+    {k:"fee_note",label:"대관료 기준",ph:"예: 1회(3시간) 기준"},
+    {k:"contact",label:"연락처(기관 대표번호)",ph:"예: 031-000-0000"},
+    {k:"parking",label:"주차·버스 하차",ph:"예: 대형버스 하차 가능, 주차 50대"},
+    {k:"memo",label:"비고",type:"textarea",full:true,ph:"대관 가능 일정, 담당 부서, 조건 등"}
+  ];
+}
+function editVenue(v){
+  openForm(v ? "대관 장소 수정" : "대관 장소 추가", venueFields(), v || {},
+    vals => saveRow("venues", vals, v && v.id),
+    v ? () => deleteRow("venues", v.id) : null);
+}
+function viewPlan(){
+  S.pf = S.pf || {status:""};
+  S.vf = S.vf || {region:"",status:""};
+  const live = S.plan_programs.filter(p=>p.status!=="보류");
+  const hold = S.plan_programs.length - live.length;
+  const total = live.reduce((a,p)=>a+totalCost(p),0);
+  const budget = PROGRAM_BUDGET;
+  const diff = total - budget;
+  const heads = live.reduce((a,p)=>a+(+p.capacity||0)*(+p.sessions||0),0);
+  const need = live.filter(p=>p.place_status==="섭외 필요").length;
+
+  const kpis = el("div",{class:"kpis"},
+    kpi("기획 프로그램", live.length+"개", `확정 ${live.filter(p=>p.status==="확정").length} · 검토중 ${live.filter(p=>p.status==="검토중").length}${hold?` · 보류 ${hold}(제외)`:""}`),
+    kpi("예상 총비용", won(total), `프로그램 배정액 ${won(budget)}의 ${pct(total,budget)}%`),
+    el("div",{class:"kpi",style:diff>0?"border-color:#fecdca;background:#fffbfa":null},
+      el("div",{class:"l"}, diff>0 ? "프로그램 배정액 초과" : "프로그램 배정액 잔액"),
+      el("div",{class:"v",style:diff>0?"color:var(--danger)":"color:var(--pri)"}, won(Math.abs(diff))),
+      el("div",{class:"s"}, diff>0 ? `예상 총비용 ${won(total)} − 배정액 ${won(budget)}` : `배정액 ${won(budget)} − 예상 총비용 ${won(total)}`),
+      el("div",{class:"s",style:"margin-top:4px"}, "※ "+PROGRAM_BUDGET_NOTE)),
+    kpi("예상 참여 인원(연인원)", fmt(heads)+"명", "1회 정원 × 계획 횟수"),
+    kpi("장소 섭외 필요", need+"건", `대관 후보 ${S.venues.length}곳 등록`));
+
+  // 프로그램 표
+  const pf = S.pf;
+  const plist = S.plan_programs.filter(p=>!pf.status || p.status===pf.status)
+    .sort((a,b)=>PLAN_STATUS.indexOf(a.status)-PLAN_STATUS.indexOf(b.status) || a.id-b.id);
+  const pSel = el("select",{onchange:e=>{pf.status=e.target.value;render();}}, el("option",{value:""},"전체 상태"), PLAN_STATUS.map(s=>el("option",{value:s},s)));
+  pSel.value = pf.status;
+  const shown = plist.filter(p=>p.status!=="보류");
+  const progCard = el("div",{class:"card"},
+    el("h3",null,"프로그램별 기획", el("span",{class:"sub"},"'보류'는 합계에서 빠집니다")),
+    el("div",{class:"toolbar"}, pSel, el("div",{class:"spacer"}),
+      el("button",{class:"btn",onclick:exportPlan},"엑셀로 내려받기"),
+      el("button",{class:"btn pri",onclick:()=>editProgram(null)},"+ 프로그램 추가")),
+    el("div",{class:"tbl-wrap"}, el("table",null,
+      el("thead",null, el("tr",null, ["상태","프로그램","운영기관","1회 정원","1회당 비용","1인당","계획 횟수","총비용","장소","1회당 산출내역",""]
+        .map((h,i)=>el("th",{class:[3,4,5,6,7].includes(i)?"num":null},h)))),
+      el("tbody",null, plist.length ? plist.map(p=>el("tr",{class:p.status==="보류"?"cancel":null},
+        el("td",null, chip(p.status||"검토중")),
+        el("td",{class:"wrap",style:"min-width:120px"}, el("b",null,p.name||""), p.category?el("div",{class:"mini"},p.category):null),
+        el("td",null, p.institution || el("span",{class:"mini"},"미정")),
+        el("td",{class:"num"}, p.capacity!=null ? fmt(p.capacity)+"명" : ""),
+        el("td",{class:"num"}, fmt(perCost(p))),
+        el("td",{class:"num"}, perHead(p)!=null ? fmt(perHead(p)) : ""),
+        el("td",{class:"num"}, p.sessions!=null ? fmt(p.sessions)+"회" : ""),
+        el("td",{class:"num"}, el("b",null,fmt(totalCost(p)))),
+        el("td",{class:"wrap",style:"min-width:130px"}, chip(p.place_status||"확정"), " ",
+          p.place_status==="섭외 필요" ? (p.venue ? el("span",{class:"vtag",title:"대관 후보"},p.venue) : el("span",{class:"mini"},"후보 없음")) : (p.place||"")),
+        el("td",{class:"mini",style:"min-width:220px;max-width:340px"}, itemsText(p)),
+        el("td",null, el("button",{class:"btn sm",onclick:()=>editProgram(p)},"수정")))) :
+        el("tr",null, el("td",{colspan:11,class:"empty"},"기획 중인 프로그램이 없습니다."))),
+      shown.length ? el("tfoot",null, el("tr",null,
+        el("td",{colspan:3},`합계 (보류 제외 ${shown.length}개)`),
+        el("td",{class:"num"}), el("td"), el("td"),
+        el("td",{class:"num"}, fmt(shown.reduce((a,p)=>a+(+p.sessions||0),0))+"회"),
+        el("td",{class:"num"}, fmt(shown.reduce((a,p)=>a+totalCost(p),0))),
+        el("td",{colspan:3}))) : null)));
+
+  // 대관 장소 표
+  const vf = S.vf;
+  const vlist = S.venues.filter(v=>(!vf.region||v.region===vf.region)&&(!vf.status||v.status===vf.status))
+    .sort((a,b)=>VENUE_STATUS.indexOf(a.status)-VENUE_STATUS.indexOf(b.status) || a.id-b.id);
+  const vrSel = el("select",{onchange:e=>{vf.region=e.target.value;render();}}, el("option",{value:""},"전체 권역"), REGIONS.map(r=>el("option",{value:r},r)));
+  vrSel.value = vf.region;
+  const vsSel = el("select",{onchange:e=>{vf.status=e.target.value;render();}}, el("option",{value:""},"전체 상태"), VENUE_STATUS.map(s=>el("option",{value:s},s)));
+  vsSel.value = vf.status;
+  const venueCard = el("div",{class:"card"},
+    el("h3",null,"대관 장소 후보", el("span",{class:"sub"},"알아본 곳을 등록해 두고 섭외할 때 참고하세요")),
+    el("div",{class:"toolbar"}, vrSel, vsSel, el("div",{class:"spacer"}),
+      el("button",{class:"btn",onclick:()=>exportVenues(vlist)},"엑셀로 내려받기"),
+      el("button",{class:"btn pri",onclick:()=>editVenue(null)},"+ 장소 추가")),
+    el("div",{class:"tbl-wrap"}, el("table",null,
+      el("thead",null, el("tr",null, ["상태","장소명","권역","수용 인원","대관료(원)","주소","주차·버스 하차","연락처","연결된 프로그램","비고",""]
+        .map((h,i)=>el("th",{class:(i===3||i===4)?"num":null},h)))),
+      el("tbody",null, vlist.length ? vlist.map(v=>{
+        const used = S.plan_programs.filter(p=>p.venue===v.name);
+        return el("tr",{class:v.status==="불가"?"cancel":null},
+          el("td",null, chip(v.status||"알아보는 중")),
+          el("td",{class:"wrap",style:"min-width:120px"}, el("b",null,v.name||"")),
+          el("td",null, regionTag(v.region)),
+          el("td",{class:"num"}, v.capacity!=null ? fmt(v.capacity)+"명" : ""),
+          el("td",{class:"num"}, v.fee!=null ? fmt(v.fee) : "", v.fee_note ? el("div",{class:"mini"},v.fee_note) : null),
+          el("td",{class:"wrap mini",style:"min-width:150px"}, v.address||""),
+          el("td",{class:"wrap mini",style:"min-width:130px"}, v.parking||""),
+          el("td",null, v.contact||""),
+          el("td",{class:"wrap"}, used.length ? used.map(p=>el("span",{class:"vtag"},p.name)) : el("span",{class:"mini"},"-")),
+          el("td",{class:"wrap mini",style:"min-width:120px"}, v.memo||""),
+          el("td",null, el("button",{class:"btn sm",onclick:()=>editVenue(v)},"수정")));
+      }) : el("tr",null, el("td",{colspan:11,class:"empty"},"등록된 대관 장소가 없습니다."))))));
+  return el("div",null, kpis, progCard, venueCard);
+}
+function exportPlan(){
+  const ps = [...S.plan_programs].sort((a,b)=>PLAN_STATUS.indexOf(a.status)-PLAN_STATUS.indexOf(b.status) || a.id-b.id);
+  const live = ps.filter(p=>p.status!=="보류");
+  const s1 = [["상태","프로그램","분야","운영기관","1회 정원(명)","1회당 비용(원)","1인당 비용(원)","계획 횟수(회)","총비용(원)","장소","장소명·대관 후보","1회당 산출내역","비고"]]
+    .concat(ps.map(p=>[p.status,p.name,p.category,p.institution,num(p.capacity),perCost(p),perHead(p),num(p.sessions),totalCost(p),p.place_status,p.place_status==="섭외 필요"?(p.venue||""):(p.place||""),itemsText(p),p.memo]));
+  const tot = live.reduce((a,p)=>a+totalCost(p),0);
+  s1.push([`합계 (보류 제외 ${live.length}개)`,null,null,null,null,null,null,live.reduce((a,p)=>a+(+p.sessions||0),0),tot]);
+  s1.push(["프로그램 배정액",null,null,null,null,null,null,null,PROGRAM_BUDGET,null,PROGRAM_BUDGET_NOTE]);
+  s1.push([tot>PROGRAM_BUDGET?"배정액 초과":"배정액 잔액",null,null,null,null,null,null,null,Math.abs(tot-PROGRAM_BUDGET)]);
+  const s2 = [["프로그램","항목","단가(원)","수량","단위","금액(원)"]];
+  ps.forEach(p=>{ itemsOf(p).forEach(i=>s2.push([p.name,i.name,num(i.price),num(i.qty),i.unit,(+i.price||0)*(+i.qty||0)])); s2.push([p.name+" 1회 소계",null,null,null,null,perCost(p)]); });
+  const bold2 = s2.map((r,i)=>String(r[0]).endsWith(" 1회 소계")?i:-1).filter(i=>i>0);
+  const s3 = venueRows(S.venues);
+  downloadXLSX("문화소풍_기획_"+todayStr()+".xlsx", [
+    {name:"프로그램별 기획", rows:s1, widths:[8,18,8,14,11,14,12,11,14,10,20,60,24], bold:[s1.length-3,s1.length-2,s1.length-1]},
+    {name:"산출내역", rows:s2, widths:[22,18,13,8,8,14], bold:bold2},
+    {name:"대관 장소 후보", rows:s3, widths:VENUE_WIDTHS}
+  ]);
+}
+const VENUE_WIDTHS = [11,20,7,12,13,16,34,26,15,22,24];
+function venueRows(list){
+  return [["상태","장소명","권역","수용 인원(명)","대관료(원)","대관료 기준","주소","주차·버스 하차","연락처","연결된 프로그램","비고"]]
+    .concat(list.map(v=>[v.status,v.name,v.region,num(v.capacity),num(v.fee),v.fee_note,v.address,v.parking,v.contact,S.plan_programs.filter(p=>p.venue===v.name).map(p=>p.name).join(", "),v.memo]));
+}
+// 대관 장소 후보만 내려받기 (화면에서 걸러 본 그대로)
+function exportVenues(list){
+  downloadXLSX("문화소풍_대관장소후보_"+todayStr()+".xlsx", [{name:"대관 장소 후보", rows:venueRows(list), widths:VENUE_WIDTHS}]);
+}
+
+/* ---------- 엑셀(.xlsx) 내려받기 : 외부 프로그램 없이 직접 만듦 ---------- */
+const XLSX_MIME = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+const CRC_T = (()=>{ const t=new Uint32Array(256); for(let n=0;n<256;n++){ let c=n; for(let k=0;k<8;k++) c = c&1 ? 0xEDB88320^(c>>>1) : c>>>1; t[n]=c>>>0; } return t; })();
+function crc32(b){ let c=0xFFFFFFFF; for(let i=0;i<b.length;i++) c = CRC_T[(c^b[i])&255]^(c>>>8); return (c^0xFFFFFFFF)>>>0; }
+function makeZip(files, mime){
+  const enc = new TextEncoder(), parts=[], central=[]; let off=0;
+  for(const f of files){
+    const nm = enc.encode(f.name), d = enc.encode(f.text), crc = crc32(d);
+    const lh = new DataView(new ArrayBuffer(30));
+    lh.setUint32(0,0x04034b50,true); lh.setUint16(4,20,true); lh.setUint16(6,0x0800,true);
+    lh.setUint16(12,0x21,true); lh.setUint32(14,crc,true); lh.setUint32(18,d.length,true); lh.setUint32(22,d.length,true); lh.setUint16(26,nm.length,true);
+    parts.push(new Uint8Array(lh.buffer), nm, d);
+    const ch = new DataView(new ArrayBuffer(46));
+    ch.setUint32(0,0x02014b50,true); ch.setUint16(4,20,true); ch.setUint16(6,20,true); ch.setUint16(8,0x0800,true);
+    ch.setUint16(14,0x21,true); ch.setUint32(16,crc,true); ch.setUint32(20,d.length,true); ch.setUint32(24,d.length,true); ch.setUint16(28,nm.length,true); ch.setUint32(42,off,true);
+    central.push(new Uint8Array(ch.buffer), nm);
+    off += 30 + nm.length + d.length;
+  }
+  const csize = central.reduce((a,b)=>a+b.length,0);
+  const end = new DataView(new ArrayBuffer(22));
+  end.setUint32(0,0x06054b50,true); end.setUint16(8,files.length,true); end.setUint16(10,files.length,true); end.setUint32(12,csize,true); end.setUint32(16,off,true);
+  return new Blob([...parts, ...central, new Uint8Array(end.buffer)], {type:mime||XLSX_MIME});
+}
+const xesc = s => String(s).replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g,"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function colName(i){ let s=""; i++; while(i){ const m=(i-1)%26; s=String.fromCharCode(65+m)+s; i=Math.floor((i-1)/26); } return s; }
+// sheets: [{name, rows:[[값...]], widths:[글자 수...], bold:[굵게 할 행 번호(0부터)]}]  첫 행은 제목 행
+function downloadXLSX(fileName, sheets){
+  const sheetXml = sh => {
+    const bold = new Set([0, ...(sh.bold||[])]);
+    const rows = sh.rows.map((r,ri)=>`<row r="${ri+1}">` + r.map((v,ci)=>{
+      if(v==null || v==="") return "";
+      const ref = colName(ci)+(ri+1), b = bold.has(ri);
+      if(typeof v==="number" && isFinite(v)) return `<c r="${ref}" s="${b?3:2}"><v>${v}</v></c>`;
+      return `<c r="${ref}" t="inlineStr" s="${b?1:0}"><is><t xml:space="preserve">${xesc(v)}</t></is></c>`;
+    }).join("") + `</row>`).join("");
+    const cols = (sh.widths||[]).map((w,i)=>`<col min="${i+1}" max="${i+1}" width="${w}" customWidth="1"/>`).join("");
+    return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">`
+      + `<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>`
+      + (cols?`<cols>${cols}</cols>`:"") + `<sheetData>${rows}</sheetData></worksheet>`;
+  };
+  const NS = "http://schemas.openxmlformats.org";
+  const files = [
+    {name:"[Content_Types].xml", text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Types xmlns="${NS}/package/2006/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>`
+      + sheets.map((s,i)=>`<Override PartName="/xl/worksheets/sheet${i+1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`).join("") + `</Types>`},
+    {name:"_rels/.rels", text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships"><Relationship Id="rId1" Type="${NS}/officeDocument/2006/relationships/officeDocument" Target="xl/workbook.xml"/></Relationships>`},
+    {name:"xl/workbook.xml", text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><workbook xmlns="${NS}/spreadsheetml/2006/main" xmlns:r="${NS}/officeDocument/2006/relationships"><sheets>`
+      + sheets.map((s,i)=>`<sheet name="${xesc(s.name.replace(/[\[\]:*?\/\\]/g,"").slice(0,31))}" sheetId="${i+1}" r:id="rId${i+1}"/>`).join("") + `</sheets></workbook>`},
+    {name:"xl/_rels/workbook.xml.rels", text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><Relationships xmlns="${NS}/package/2006/relationships">`
+      + sheets.map((s,i)=>`<Relationship Id="rId${i+1}" Type="${NS}/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i+1}.xml"/>`).join("")
+      + `<Relationship Id="rId${sheets.length+1}" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
+    {name:"xl/styles.xml", text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${NS}/spreadsheetml/2006/main">`
+      + `<fonts count="2"><font><sz val="11"/><name val="맑은 고딕"/></font><font><b/><sz val="11"/><name val="맑은 고딕"/></font></fonts>`
+      + `<fills count="3"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill><fill><patternFill patternType="solid"><fgColor rgb="FFE3F2EF"/><bgColor indexed="64"/></patternFill></fill></fills>`
+      + `<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>`
+      + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
+      + `<cellXfs count="4"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1"/><xf numFmtId="3" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="3" fontId="1" fillId="2" borderId="0" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1"/></cellXfs>`
+      + `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`},
+    ...sheets.map((s,i)=>({name:`xl/worksheets/sheet${i+1}.xml`, text:sheetXml(s)}))
+  ];
+  const a = el("a",{href:URL.createObjectURL(makeZip(files)),download:fileName});
+  document.body.append(a); a.click(); a.remove();
+  toast("엑셀 파일(.xlsx)을 내려받았습니다.");
+}
+const num = v => (v==null || v==="") ? null : Number(v);
+const dt = s => { if(!s) return ""; const [y,m,d] = s.split("-"); return `${y}. ${+m}. ${+d}.`; };
+const stampText = r => r.updated_at ? new Date(r.updated_at).toLocaleString("ko-KR") : "";
+
+// 한글(HWPX) 기본 뼈대: python-hwpx(Apache-2.0)의 Skeleton.hwpx를 바탕으로 용지 설정만 바꿈
+const HWPX_TPL = {"mimetype": "application/hwp+zip", "version": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?><hv:HCFVersion xmlns:hv=\"http://www.hancom.co.kr/hwpml/2011/version\" tagetApplication=\"WORDPROCESSOR\" major=\"5\" minor=\"1\" micro=\"1\" buildNumber=\"0\" os=\"1\" xmlVersion=\"1.5\" application=\"Hancom Office Hangul\" appVersion=\"13, 0, 0, 1408 WIN32LEWindows_10\"/>", "header": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?><hh:head xmlns:ha=\"http://www.hancom.co.kr/hwpml/2011/app\" xmlns:hp=\"http://www.hancom.co.kr/hwpml/2011/paragraph\" xmlns:hp10=\"http://www.hancom.co.kr/hwpml/2016/paragraph\" xmlns:hs=\"http://www.hancom.co.kr/hwpml/2011/section\" xmlns:hc=\"http://www.hancom.co.kr/hwpml/2011/core\" xmlns:hh=\"http://www.hancom.co.kr/hwpml/2011/head\" xmlns:hhs=\"http://www.hancom.co.kr/hwpml/2011/history\" xmlns:hm=\"http://www.hancom.co.kr/hwpml/2011/master-page\" xmlns:hpf=\"http://www.hancom.co.kr/schema/2011/hpf\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf/\" xmlns:ooxmlchart=\"http://www.hancom.co.kr/hwpml/2016/ooxmlchart\" xmlns:hwpunitchar=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\" xmlns:epub=\"http://www.idpf.org/2007/ops\" xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\" version=\"1.5\" secCnt=\"1\"><hh:beginNum page=\"1\" footnote=\"1\" endnote=\"1\" pic=\"1\" tbl=\"1\" equation=\"1\"/><hh:refList><hh:fontfaces itemCnt=\"7\"><hh:fontface lang=\"HANGUL\" fontCnt=\"2\"><hh:font id=\"0\" face=\"함초롬돋움\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><hh:font id=\"1\" face=\"함초롬바탕\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><\/hh:fontface><hh:fontface lang=\"LATIN\" fontCnt=\"2\"><hh:font id=\"0\" face=\"함초롬돋움\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><hh:font id=\"1\" face=\"함초롬바탕\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><\/hh:fontface><hh:fontface lang=\"HANJA\" fontCnt=\"2\"><hh:font id=\"0\" face=\"함초롬돋움\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><hh:font id=\"1\" face=\"함초롬바탕\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><\/hh:fontface><hh:fontface lang=\"JAPANESE\" fontCnt=\"2\"><hh:font id=\"0\" face=\"함초롬돋움\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><hh:font id=\"1\" face=\"함초롬바탕\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><\/hh:fontface><hh:fontface lang=\"OTHER\" fontCnt=\"2\"><hh:font id=\"0\" face=\"함초롬돋움\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><hh:font id=\"1\" face=\"함초롬바탕\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><\/hh:fontface><hh:fontface lang=\"SYMBOL\" fontCnt=\"2\"><hh:font id=\"0\" face=\"함초롬돋움\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><hh:font id=\"1\" face=\"함초롬바탕\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><\/hh:fontface><hh:fontface lang=\"USER\" fontCnt=\"2\"><hh:font id=\"0\" face=\"함초롬돋움\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><hh:font id=\"1\" face=\"함초롬바탕\" type=\"TTF\" isEmbedded=\"0\"><hh:typeInfo familyType=\"FCAT_GOTHIC\" weight=\"6\" proportion=\"4\" contrast=\"0\" strokeVariation=\"1\" armStyle=\"1\" letterform=\"1\" midline=\"1\" xHeight=\"1\"/><\/hh:font><\/hh:fontface><\/hh:fontfaces><hh:borderFills itemCnt=\"2\"><hh:borderFill id=\"1\" threeD=\"0\" shadow=\"0\" centerLine=\"NONE\" breakCellSeparateLine=\"0\"><hh:slash type=\"NONE\" Crooked=\"0\" isCounter=\"0\"/><hh:backSlash type=\"NONE\" Crooked=\"0\" isCounter=\"0\"/><hh:leftBorder type=\"NONE\" width=\"0.1 mm\" color=\"#000000\"/><hh:rightBorder type=\"NONE\" width=\"0.1 mm\" color=\"#000000\"/><hh:topBorder type=\"NONE\" width=\"0.1 mm\" color=\"#000000\"/><hh:bottomBorder type=\"NONE\" width=\"0.1 mm\" color=\"#000000\"/><hh:diagonal type=\"SOLID\" width=\"0.1 mm\" color=\"#000000\"/><\/hh:borderFill><hh:borderFill id=\"2\" threeD=\"0\" shadow=\"0\" centerLine=\"NONE\" breakCellSeparateLine=\"0\"><hh:slash type=\"NONE\" Crooked=\"0\" isCounter=\"0\"/><hh:backSlash type=\"NONE\" Crooked=\"0\" isCounter=\"0\"/><hh:leftBorder type=\"NONE\" width=\"0.1 mm\" color=\"#000000\"/><hh:rightBorder type=\"NONE\" width=\"0.1 mm\" color=\"#000000\"/><hh:topBorder type=\"NONE\" width=\"0.1 mm\" color=\"#000000\"/><hh:bottomBorder type=\"NONE\" width=\"0.1 mm\" color=\"#000000\"/><hh:diagonal type=\"SOLID\" width=\"0.1 mm\" color=\"#000000\"/><hc:fillBrush><hc:winBrush faceColor=\"none\" hatchColor=\"#999999\" alpha=\"0\"/><\/hc:fillBrush><\/hh:borderFill><\/hh:borderFills><hh:charProperties itemCnt=\"7\"><hh:charPr id=\"0\" height=\"1000\" textColor=\"#000000\" shadeColor=\"none\" useFontSpace=\"0\" useKerning=\"0\" symMark=\"NONE\" borderFillIDRef=\"2\"><hh:fontRef hangul=\"1\" latin=\"1\" hanja=\"1\" japanese=\"1\" other=\"1\" symbol=\"1\" user=\"1\"/><hh:ratio hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:spacing hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:relSz hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:offset hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:underline type=\"NONE\" shape=\"SOLID\" color=\"#000000\"/><hh:strikeout shape=\"NONE\" color=\"#000000\"/><hh:outline type=\"NONE\"/><hh:shadow type=\"NONE\" color=\"#C0C0C0\" offsetX=\"10\" offsetY=\"10\"/><\/hh:charPr><hh:charPr id=\"1\" height=\"1000\" textColor=\"#000000\" shadeColor=\"none\" useFontSpace=\"0\" useKerning=\"0\" symMark=\"NONE\" borderFillIDRef=\"2\"><hh:fontRef hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:ratio hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:spacing hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:relSz hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:offset hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:underline type=\"NONE\" shape=\"SOLID\" color=\"#000000\"/><hh:strikeout shape=\"NONE\" color=\"#000000\"/><hh:outline type=\"NONE\"/><hh:shadow type=\"NONE\" color=\"#C0C0C0\" offsetX=\"10\" offsetY=\"10\"/><\/hh:charPr><hh:charPr id=\"2\" height=\"900\" textColor=\"#000000\" shadeColor=\"none\" useFontSpace=\"0\" useKerning=\"0\" symMark=\"NONE\" borderFillIDRef=\"2\"><hh:fontRef hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:ratio hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:spacing hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:relSz hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:offset hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:underline type=\"NONE\" shape=\"SOLID\" color=\"#000000\"/><hh:strikeout shape=\"NONE\" color=\"#000000\"/><hh:outline type=\"NONE\"/><hh:shadow type=\"NONE\" color=\"#C0C0C0\" offsetX=\"10\" offsetY=\"10\"/><\/hh:charPr><hh:charPr id=\"3\" height=\"900\" textColor=\"#000000\" shadeColor=\"none\" useFontSpace=\"0\" useKerning=\"0\" symMark=\"NONE\" borderFillIDRef=\"2\"><hh:fontRef hangul=\"1\" latin=\"1\" hanja=\"1\" japanese=\"1\" other=\"1\" symbol=\"1\" user=\"1\"/><hh:ratio hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:spacing hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:relSz hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:offset hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:underline type=\"NONE\" shape=\"SOLID\" color=\"#000000\"/><hh:strikeout shape=\"NONE\" color=\"#000000\"/><hh:outline type=\"NONE\"/><hh:shadow type=\"NONE\" color=\"#C0C0C0\" offsetX=\"10\" offsetY=\"10\"/><\/hh:charPr><hh:charPr id=\"4\" height=\"900\" textColor=\"#000000\" shadeColor=\"none\" useFontSpace=\"0\" useKerning=\"0\" symMark=\"NONE\" borderFillIDRef=\"2\"><hh:fontRef hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:ratio hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:spacing hangul=\"-5\" latin=\"-5\" hanja=\"-5\" japanese=\"-5\" other=\"-5\" symbol=\"-5\" user=\"-5\"/><hh:relSz hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:offset hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:underline type=\"NONE\" shape=\"SOLID\" color=\"#000000\"/><hh:strikeout shape=\"NONE\" color=\"#000000\"/><hh:outline type=\"NONE\"/><hh:shadow type=\"NONE\" color=\"#C0C0C0\" offsetX=\"10\" offsetY=\"10\"/><\/hh:charPr><hh:charPr id=\"5\" height=\"1600\" textColor=\"#2E74B5\" shadeColor=\"none\" useFontSpace=\"0\" useKerning=\"0\" symMark=\"NONE\" borderFillIDRef=\"2\"><hh:fontRef hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:ratio hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:spacing hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:relSz hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:offset hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:underline type=\"NONE\" shape=\"SOLID\" color=\"#000000\"/><hh:strikeout shape=\"NONE\" color=\"#000000\"/><hh:outline type=\"NONE\"/><hh:shadow type=\"NONE\" color=\"#C0C0C0\" offsetX=\"10\" offsetY=\"10\"/><\/hh:charPr><hh:charPr id=\"6\" height=\"1100\" textColor=\"#000000\" shadeColor=\"none\" useFontSpace=\"0\" useKerning=\"0\" symMark=\"NONE\" borderFillIDRef=\"2\"><hh:fontRef hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:ratio hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:spacing hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:relSz hangul=\"100\" latin=\"100\" hanja=\"100\" japanese=\"100\" other=\"100\" symbol=\"100\" user=\"100\"/><hh:offset hangul=\"0\" latin=\"0\" hanja=\"0\" japanese=\"0\" other=\"0\" symbol=\"0\" user=\"0\"/><hh:underline type=\"NONE\" shape=\"SOLID\" color=\"#000000\"/><hh:strikeout shape=\"NONE\" color=\"#000000\"/><hh:outline type=\"NONE\"/><hh:shadow type=\"NONE\" color=\"#C0C0C0\" offsetX=\"10\" offsetY=\"10\"/><\/hh:charPr><\/hh:charProperties><hh:tabProperties itemCnt=\"3\"><hh:tabPr id=\"0\" autoTabLeft=\"0\" autoTabRight=\"0\"/><hh:tabPr id=\"1\" autoTabLeft=\"1\" autoTabRight=\"0\"/><hh:tabPr id=\"2\" autoTabLeft=\"0\" autoTabRight=\"1\"/><\/hh:tabProperties><hh:numberings itemCnt=\"1\"><hh:numbering id=\"1\" start=\"0\"><hh:paraHead start=\"1\" level=\"1\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"DIGIT\" charPrIDRef=\"4294967295\" checkable=\"0\">^1.<\/hh:paraHead><hh:paraHead start=\"1\" level=\"2\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"HANGUL_SYLLABLE\" charPrIDRef=\"4294967295\" checkable=\"0\">^2.<\/hh:paraHead><hh:paraHead start=\"1\" level=\"3\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"DIGIT\" charPrIDRef=\"4294967295\" checkable=\"0\">^3)<\/hh:paraHead><hh:paraHead start=\"1\" level=\"4\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"HANGUL_SYLLABLE\" charPrIDRef=\"4294967295\" checkable=\"0\">^4)<\/hh:paraHead><hh:paraHead start=\"1\" level=\"5\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"DIGIT\" charPrIDRef=\"4294967295\" checkable=\"0\">(^5)<\/hh:paraHead><hh:paraHead start=\"1\" level=\"6\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"HANGUL_SYLLABLE\" charPrIDRef=\"4294967295\" checkable=\"0\">(^6)<\/hh:paraHead><hh:paraHead start=\"1\" level=\"7\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"CIRCLED_DIGIT\" charPrIDRef=\"4294967295\" checkable=\"1\">^7<\/hh:paraHead><hh:paraHead start=\"1\" level=\"8\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"CIRCLED_HANGUL_SYLLABLE\" charPrIDRef=\"4294967295\" checkable=\"1\">^8<\/hh:paraHead><hh:paraHead start=\"1\" level=\"9\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"HANGUL_JAMO\" charPrIDRef=\"4294967295\" checkable=\"0\"/><hh:paraHead start=\"1\" level=\"10\" align=\"LEFT\" useInstWidth=\"1\" autoIndent=\"1\" widthAdjust=\"0\" textOffsetType=\"PERCENT\" textOffset=\"50\" numFormat=\"ROMAN_SMALL\" charPrIDRef=\"4294967295\" checkable=\"1\"/><\/hh:numbering><\/hh:numberings><hh:paraProperties itemCnt=\"20\"><hh:paraPr id=\"0\" tabPrIDRef=\"0\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"BREAK_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"1\" tabPrIDRef=\"0\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"1500\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"3000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"2\" tabPrIDRef=\"1\" condense=\"20\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"1000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"2000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"3\" tabPrIDRef=\"1\" condense=\"20\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"1\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"2000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"4000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"4\" tabPrIDRef=\"1\" condense=\"20\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"2\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"3000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"6000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"5\" tabPrIDRef=\"1\" condense=\"20\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"3\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"4000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"8000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"6\" tabPrIDRef=\"1\" condense=\"20\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"4\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"5000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"10000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"7\" tabPrIDRef=\"1\" condense=\"20\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"5\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"6000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"12000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"8\" tabPrIDRef=\"1\" condense=\"20\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"6\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"7000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"14000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"9\" tabPrIDRef=\"0\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"BREAK_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"150\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"150\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"10\" tabPrIDRef=\"0\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"-1310\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"130\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"-2620\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"130\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"11\" tabPrIDRef=\"0\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"LEFT\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"BREAK_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"130\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"130\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"12\" tabPrIDRef=\"1\" condense=\"20\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"LEFT\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"BREAK_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"1200\" unit=\"HWPUNIT\"/><hc:next value=\"300\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"2400\" unit=\"HWPUNIT\"/><hc:next value=\"600\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"13\" tabPrIDRef=\"2\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"LEFT\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"BREAK_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"700\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"1400\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"14\" tabPrIDRef=\"2\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"LEFT\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"BREAK_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"1100\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"700\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"2200\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"1400\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"15\" tabPrIDRef=\"2\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"LEFT\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"BREAK_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"2200\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"700\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"4400\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"1400\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"16\" tabPrIDRef=\"1\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/paragraph\"><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"8\"/><\/hp:case><hp:default><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><\/hp:default><\/hp:switch><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"9000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"18000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"17\" tabPrIDRef=\"1\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/paragraph\"><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"9\"/><\/hp:case><hp:default><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><\/hp:default><\/hp:switch><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"10000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"20000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"18\" tabPrIDRef=\"1\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/paragraph\"><hh:heading type=\"OUTLINE\" idRef=\"0\" level=\"7\"/><\/hp:case><hp:default><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><\/hp:default><\/hp:switch><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"8000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"16000\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"0\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"160\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><hh:paraPr id=\"19\" tabPrIDRef=\"0\" condense=\"0\" fontLineHeight=\"0\" snapToGrid=\"1\" suppressLineNumbers=\"0\" checked=\"0\" textDir=\"LTR\"><hh:align horizontal=\"JUSTIFY\" vertical=\"BASELINE\"/><hh:heading type=\"NONE\" idRef=\"0\" level=\"0\"/><hh:breakSetting breakLatinWord=\"KEEP_WORD\" breakNonLatinWord=\"KEEP_WORD\" widowOrphan=\"0\" keepWithNext=\"0\" keepLines=\"0\" pageBreakBefore=\"0\" lineWrap=\"BREAK\"/><hh:autoSpacing eAsianEng=\"0\" eAsianNum=\"0\"/><hp:switch><hp:case hp:required-namespace=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\"><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"800\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"150\" unit=\"HWPUNIT\"/><\/hp:case><hp:default><hh:margin><hc:intent value=\"0\" unit=\"HWPUNIT\"/><hc:left value=\"0\" unit=\"HWPUNIT\"/><hc:right value=\"0\" unit=\"HWPUNIT\"/><hc:prev value=\"0\" unit=\"HWPUNIT\"/><hc:next value=\"1600\" unit=\"HWPUNIT\"/><\/hh:margin><hh:lineSpacing type=\"PERCENT\" value=\"150\" unit=\"HWPUNIT\"/><\/hp:default><\/hp:switch><hh:border borderFillIDRef=\"2\" offsetLeft=\"0\" offsetRight=\"0\" offsetTop=\"0\" offsetBottom=\"0\" connect=\"0\" ignoreMargin=\"0\"/><\/hh:paraPr><\/hh:paraProperties><hh:styles itemCnt=\"23\"><hh:style id=\"0\" type=\"PARA\" name=\"바탕글\" engName=\"Normal\" paraPrIDRef=\"0\" charPrIDRef=\"0\" nextStyleIDRef=\"0\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"1\" type=\"PARA\" name=\"본문\" engName=\"Body\" paraPrIDRef=\"1\" charPrIDRef=\"0\" nextStyleIDRef=\"1\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"2\" type=\"PARA\" name=\"개요 1\" engName=\"Outline 1\" paraPrIDRef=\"2\" charPrIDRef=\"0\" nextStyleIDRef=\"2\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"3\" type=\"PARA\" name=\"개요 2\" engName=\"Outline 2\" paraPrIDRef=\"3\" charPrIDRef=\"0\" nextStyleIDRef=\"3\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"4\" type=\"PARA\" name=\"개요 3\" engName=\"Outline 3\" paraPrIDRef=\"4\" charPrIDRef=\"0\" nextStyleIDRef=\"4\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"5\" type=\"PARA\" name=\"개요 4\" engName=\"Outline 4\" paraPrIDRef=\"5\" charPrIDRef=\"0\" nextStyleIDRef=\"5\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"6\" type=\"PARA\" name=\"개요 5\" engName=\"Outline 5\" paraPrIDRef=\"6\" charPrIDRef=\"0\" nextStyleIDRef=\"6\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"7\" type=\"PARA\" name=\"개요 6\" engName=\"Outline 6\" paraPrIDRef=\"7\" charPrIDRef=\"0\" nextStyleIDRef=\"7\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"8\" type=\"PARA\" name=\"개요 7\" engName=\"Outline 7\" paraPrIDRef=\"8\" charPrIDRef=\"0\" nextStyleIDRef=\"8\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"9\" type=\"PARA\" name=\"개요 8\" engName=\"Outline 8\" paraPrIDRef=\"18\" charPrIDRef=\"0\" nextStyleIDRef=\"9\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"10\" type=\"PARA\" name=\"개요 9\" engName=\"Outline 9\" paraPrIDRef=\"16\" charPrIDRef=\"0\" nextStyleIDRef=\"10\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"11\" type=\"PARA\" name=\"개요 10\" engName=\"Outline 10\" paraPrIDRef=\"17\" charPrIDRef=\"0\" nextStyleIDRef=\"11\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"12\" type=\"CHAR\" name=\"쪽 번호\" engName=\"Page Number\" paraPrIDRef=\"0\" charPrIDRef=\"1\" nextStyleIDRef=\"0\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"13\" type=\"CHAR\" name=\"줄 번호\" engName=\"Line Number\" paraPrIDRef=\"0\" charPrIDRef=\"0\" nextStyleIDRef=\"0\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"14\" type=\"PARA\" name=\"머리말\" engName=\"Header\" paraPrIDRef=\"9\" charPrIDRef=\"2\" nextStyleIDRef=\"14\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"15\" type=\"PARA\" name=\"각주\" engName=\"Footnote\" paraPrIDRef=\"10\" charPrIDRef=\"3\" nextStyleIDRef=\"15\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"16\" type=\"PARA\" name=\"미주\" engName=\"Endnote\" paraPrIDRef=\"10\" charPrIDRef=\"3\" nextStyleIDRef=\"16\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"17\" type=\"PARA\" name=\"메모\" engName=\"Memo\" paraPrIDRef=\"11\" charPrIDRef=\"4\" nextStyleIDRef=\"17\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"18\" type=\"PARA\" name=\"차례 제목\" engName=\"TOC Heading\" paraPrIDRef=\"12\" charPrIDRef=\"5\" nextStyleIDRef=\"18\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"19\" type=\"PARA\" name=\"차례 1\" engName=\"TOC 1\" paraPrIDRef=\"13\" charPrIDRef=\"6\" nextStyleIDRef=\"19\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"20\" type=\"PARA\" name=\"차례 2\" engName=\"TOC 2\" paraPrIDRef=\"14\" charPrIDRef=\"6\" nextStyleIDRef=\"20\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"21\" type=\"PARA\" name=\"차례 3\" engName=\"TOC 3\" paraPrIDRef=\"15\" charPrIDRef=\"6\" nextStyleIDRef=\"21\" langID=\"1042\" lockForm=\"0\"/><hh:style id=\"22\" type=\"PARA\" name=\"캡션\" engName=\"Caption\" paraPrIDRef=\"19\" charPrIDRef=\"0\" nextStyleIDRef=\"22\" langID=\"1042\" lockForm=\"0\"/><\/hh:styles><\/hh:refList><hh:compatibleDocument targetProgram=\"HWP201X\"><hh:layoutCompatibility/><\/hh:compatibleDocument><hh:docOption><hh:linkinfo path=\"\" pageInherit=\"0\" footnoteInherit=\"0\"/><\/hh:docOption><hh:metaTag>{\"name\":\"\"}<\/hh:metaTag><hh:trackchageConfig flags=\"56\"/><\/hh:head>", "section0": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?><hs:sec xmlns:ha=\"http://www.hancom.co.kr/hwpml/2011/app\" xmlns:hp=\"http://www.hancom.co.kr/hwpml/2011/paragraph\" xmlns:hp10=\"http://www.hancom.co.kr/hwpml/2016/paragraph\" xmlns:hs=\"http://www.hancom.co.kr/hwpml/2011/section\" xmlns:hc=\"http://www.hancom.co.kr/hwpml/2011/core\" xmlns:hh=\"http://www.hancom.co.kr/hwpml/2011/head\" xmlns:hhs=\"http://www.hancom.co.kr/hwpml/2011/history\" xmlns:hm=\"http://www.hancom.co.kr/hwpml/2011/master-page\" xmlns:hpf=\"http://www.hancom.co.kr/schema/2011/hpf\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf/\" xmlns:ooxmlchart=\"http://www.hancom.co.kr/hwpml/2016/ooxmlchart\" xmlns:hwpunitchar=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\" xmlns:epub=\"http://www.idpf.org/2007/ops\" xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\"><hp:p id=\"0\" paraPrIDRef=\"0\" styleIDRef=\"0\" pageBreak=\"0\" columnBreak=\"0\" merged=\"0\"><hp:run charPrIDRef=\"0\"><hp:secPr id=\"\" textDirection=\"HORIZONTAL\" spaceColumns=\"1134\" tabStop=\"8000\" tabStopVal=\"4000\" tabStopUnit=\"HWPUNIT\" outlineShapeIDRef=\"1\" memoShapeIDRef=\"0\" textVerticalWidthHead=\"0\" masterPageCnt=\"0\"><hp:grid lineGrid=\"0\" charGrid=\"0\" wonggojiFormat=\"0\"/><hp:startNum pageStartsOn=\"BOTH\" page=\"0\" pic=\"0\" tbl=\"0\" equation=\"0\"/><hp:visibility hideFirstHeader=\"0\" hideFirstFooter=\"0\" hideFirstMasterPage=\"0\" border=\"SHOW_ALL\" fill=\"SHOW_ALL\" hideFirstPageNum=\"0\" hideFirstEmptyLine=\"0\" showLineNumber=\"0\"/><hp:lineNumberShape restartType=\"0\" countBy=\"0\" distance=\"0\" startNumber=\"0\"/><hp:pagePr landscape=\"WIDELY\" width=\"59528\" height=\"84186\" gutterType=\"LEFT_ONLY\"><hp:margin header=\"2834\" footer=\"2834\" gutter=\"0\" left=\"5669\" right=\"4251\" top=\"4251\" bottom=\"2834\"/><\/hp:pagePr><hp:footNotePr><hp:autoNumFormat type=\"DIGIT\" userChar=\"\" prefixChar=\"\" suffixChar=\")\" supscript=\"0\"/><hp:noteLine length=\"-1\" type=\"SOLID\" width=\"0.12 mm\" color=\"#000000\"/><hp:noteSpacing betweenNotes=\"283\" belowLine=\"567\" aboveLine=\"850\"/><hp:numbering type=\"CONTINUOUS\" newNum=\"1\"/><hp:placement place=\"EACH_COLUMN\" beneathText=\"0\"/><\/hp:footNotePr><hp:endNotePr><hp:autoNumFormat type=\"DIGIT\" userChar=\"\" prefixChar=\"\" suffixChar=\")\" supscript=\"0\"/><hp:noteLine length=\"14692344\" type=\"SOLID\" width=\"0.12 mm\" color=\"#000000\"/><hp:noteSpacing betweenNotes=\"0\" belowLine=\"567\" aboveLine=\"850\"/><hp:numbering type=\"CONTINUOUS\" newNum=\"1\"/><hp:placement place=\"END_OF_DOCUMENT\" beneathText=\"0\"/><\/hp:endNotePr><hp:pageBorderFill type=\"BOTH\" borderFillIDRef=\"1\" textBorder=\"PAPER\" headerInside=\"0\" footerInside=\"0\" fillArea=\"PAPER\"><hp:offset left=\"1417\" right=\"1417\" top=\"1417\" bottom=\"1417\"/><\/hp:pageBorderFill><hp:pageBorderFill type=\"EVEN\" borderFillIDRef=\"1\" textBorder=\"PAPER\" headerInside=\"0\" footerInside=\"0\" fillArea=\"PAPER\"><hp:offset left=\"1417\" right=\"1417\" top=\"1417\" bottom=\"1417\"/><\/hp:pageBorderFill><hp:pageBorderFill type=\"ODD\" borderFillIDRef=\"1\" textBorder=\"PAPER\" headerInside=\"0\" footerInside=\"0\" fillArea=\"PAPER\"><hp:offset left=\"1417\" right=\"1417\" top=\"1417\" bottom=\"1417\"/><\/hp:pageBorderFill><\/hp:secPr><hp:ctrl><hp:colPr id=\"\" type=\"NEWSPAPER\" layout=\"LEFT\" colCount=\"1\" sameSz=\"1\" sameGap=\"0\"/><\/hp:ctrl><\/hp:run><hp:run charPrIDRef=\"0\"><hp:t/><\/hp:run><\/hp:p><\/hs:sec>", "settings": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?><ha:HWPApplicationSetting xmlns:ha=\"http://www.hancom.co.kr/hwpml/2011/app\" xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\"><ha:CaretPosition listIDRef=\"0\" paraIDRef=\"0\" pos=\"16\"/><\/ha:HWPApplicationSetting>", "rdf": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?><rdf:RDF xmlns:rdf=\"http://www.w3.org/1999/02/22-rdf-syntax-ns#\"><rdf:Description rdf:about=\"\"><ns0:hasPart xmlns:ns0=\"http://www.hancom.co.kr/hwpml/2016/meta/pkg#\" rdf:resource=\"Contents/header.xml\"/><\/rdf:Description><rdf:Description rdf:about=\"Contents/header.xml\"><rdf:type rdf:resource=\"http://www.hancom.co.kr/hwpml/2016/meta/pkg#HeaderFile\"/><\/rdf:Description><rdf:Description rdf:about=\"\"><ns0:hasPart xmlns:ns0=\"http://www.hancom.co.kr/hwpml/2016/meta/pkg#\" rdf:resource=\"Contents/section0.xml\"/><\/rdf:Description><rdf:Description rdf:about=\"Contents/section0.xml\"><rdf:type rdf:resource=\"http://www.hancom.co.kr/hwpml/2016/meta/pkg#SectionFile\"/><\/rdf:Description><rdf:Description rdf:about=\"\"><rdf:type rdf:resource=\"http://www.hancom.co.kr/hwpml/2016/meta/pkg#Document\"/><\/rdf:Description><\/rdf:RDF>", "hpf": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?><opf:package xmlns:ha=\"http://www.hancom.co.kr/hwpml/2011/app\" xmlns:hp=\"http://www.hancom.co.kr/hwpml/2011/paragraph\" xmlns:hp10=\"http://www.hancom.co.kr/hwpml/2016/paragraph\" xmlns:hs=\"http://www.hancom.co.kr/hwpml/2011/section\" xmlns:hc=\"http://www.hancom.co.kr/hwpml/2011/core\" xmlns:hh=\"http://www.hancom.co.kr/hwpml/2011/head\" xmlns:hhs=\"http://www.hancom.co.kr/hwpml/2011/history\" xmlns:hm=\"http://www.hancom.co.kr/hwpml/2011/master-page\" xmlns:hpf=\"http://www.hancom.co.kr/schema/2011/hpf\" xmlns:dc=\"http://purl.org/dc/elements/1.1/\" xmlns:opf=\"http://www.idpf.org/2007/opf/\" xmlns:ooxmlchart=\"http://www.hancom.co.kr/hwpml/2016/ooxmlchart\" xmlns:hwpunitchar=\"http://www.hancom.co.kr/hwpml/2016/HwpUnitChar\" xmlns:epub=\"http://www.idpf.org/2007/ops\" xmlns:config=\"urn:oasis:names:tc:opendocument:xmlns:config:1.0\" version=\"\" unique-identifier=\"\" id=\"\"><opf:metadata><opf:title/><opf:language>ko<\/opf:language><opf:meta name=\"creator\" content=\"text\">아이모두 문화소풍 관리<\/opf:meta><opf:meta name=\"subject\" content=\"text\"/><opf:meta name=\"description\" content=\"text\"/><opf:meta name=\"lastsaveby\" content=\"text\">아이모두 문화소풍 관리<\/opf:meta><opf:meta name=\"CreatedDate\" content=\"text\">{{NOW}}<\/opf:meta><opf:meta name=\"ModifiedDate\" content=\"text\">{{NOW}}<\/opf:meta><opf:meta name=\"date\" content=\"text\">{{NOWKO}}<\/opf:meta><opf:meta name=\"keyword\" content=\"text\"/><\/opf:metadata><opf:manifest><opf:item id=\"header\" href=\"Contents/header.xml\" media-type=\"application/xml\"/><opf:item id=\"section0\" href=\"Contents/section0.xml\" media-type=\"application/xml\"/><opf:item id=\"settings\" href=\"settings.xml\" media-type=\"application/xml\"/><\/opf:manifest><opf:spine><opf:itemref idref=\"header\" linear=\"yes\"/><opf:itemref idref=\"section0\" linear=\"yes\"/><\/opf:spine><\/opf:package>", "container": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?><ocf:container xmlns:ocf=\"urn:oasis:names:tc:opendocument:xmlns:container\" xmlns:hpf=\"http://www.hancom.co.kr/schema/2011/hpf\"><ocf:rootfiles><ocf:rootfile full-path=\"Contents/content.hpf\" media-type=\"application/hwpml-package+xml\"/><ocf:rootfile full-path=\"Preview/PrvText.txt\" media-type=\"text/plain\"/><ocf:rootfile full-path=\"META-INF/container.rdf\" media-type=\"application/rdf+xml\"/><\/ocf:rootfiles><\/ocf:container>", "manifest": "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"yes\" ?><odf:manifest xmlns:odf=\"urn:oasis:names:tc:opendocument:xmlns:manifest:1.0\"/>"};
+
+// 한글(HWPX) 파일 만들기: 한 줄 = 한 문단
+function downloadHWPX(fileName, lines){
+  const now = new Date();
+  const para = (t,i) => `<hp:p id="${i}" paraPrIDRef="0" styleIDRef="0" pageBreak="0" columnBreak="0" merged="0"><hp:run charPrIDRef="0"><hp:t>${xesc(t)}</hp:t></hp:run></hp:p>`;
+  const sec = HWPX_TPL.section0
+    .replace("<hp:t/>", `<hp:t>${xesc(lines[0]||"")}</hp:t>`)
+    .replace("</hs:sec>", lines.slice(1).map((t,i)=>para(t,i+1)).join("") + "</hs:sec>");
+  const hpf = HWPX_TPL.hpf.split("{{NOW}}").join(now.toISOString().slice(0,19)+"Z").split("{{NOWKO}}").join(xesc(now.toLocaleString("ko-KR")));
+  const files = [
+    {name:"mimetype", text:HWPX_TPL.mimetype},          // 반드시 맨 앞
+    {name:"version.xml", text:HWPX_TPL.version},
+    {name:"Contents/header.xml", text:HWPX_TPL.header},
+    {name:"Contents/section0.xml", text:sec},
+    {name:"Preview/PrvText.txt", text:lines.join("\r\n")},
+    {name:"settings.xml", text:HWPX_TPL.settings},
+    {name:"META-INF/container.rdf", text:HWPX_TPL.rdf},
+    {name:"Contents/content.hpf", text:hpf},
+    {name:"META-INF/container.xml", text:HWPX_TPL.container},
+    {name:"META-INF/manifest.xml", text:HWPX_TPL.manifest}
+  ];
+  const a = el("a",{href:URL.createObjectURL(makeZip(files, "application/hwp+zip")),download:fileName});
+  document.body.append(a); a.click(); a.remove();
+  toast("한글 파일(.hwpx)을 내려받았습니다.");
+}
+
+/* ---------- 보험 문자 ----------
+   규칙: 선택한 달의 일정(일정 자체가 취소된 것 제외)을
+         날짜 + 장소(주소)가 같은 것끼리 한 줄로 묶어 연번을 붙임
+   총 명수 = 참여한 어린이집마다 (아동 수 + 5) + 가정마다 (아동 수 + 2), 참여 취소한 곳은 뺌 */
+const INS_PLUS = {"어린이집":5, "가정":2};
+function insuranceData(ym){
+  const list = S.schedules.filter(s=>(s.date||"").startsWith(ym) && s.status!=="취소").sort(bySchedule);
+  const groups = [], idx = new Map();
+  const warn = {noKids:new Set(), noAddr:new Set(), noPlace:[]};
+  list.forEach(s=>{
+    const addr = s.place ? addressOf(s.program, s.place) : "";
+    if(!s.place) warn.noPlace.push(`${shortDate(s.date)} ${s.program||""}`);
+    else if(!addr) warn.noAddr.add(`${s.program} · ${s.place}`);
+    const where = addr || s.place || "(장소 미입력)";
+    const key = s.date + "|" + where;
+    if(!idx.has(key)){ idx.set(key, groups.length); groups.push({date:s.date, where, total:0, parts:[], programs:[]}); }
+    const g = groups[idx.get(key)];
+    if(s.program && !g.programs.includes(s.program)) g.programs.push(s.program);
+    dcList(s).forEach(n=>{
+      const o = S.options.find(x=>x.kind==="daycare" && x.name===n);
+      const t = dtypeOf(o || {name:n});
+      let kids = 0;
+      if(o && o.children!=null) kids = +o.children; else warn.noKids.add(n);
+      g.total += kids + INS_PLUS[t];
+      g.parts.push(`${n}(${kids}+${INS_PLUS[t]})`);
+    });
+  });
+  const insDate = d => { const x = new Date(d+"T00:00:00"); return `${x.getMonth()+1}. ${x.getDate()}.(${DOW[x.getDay()]})`; };
+  const lines = groups.map((g,i)=>`${i+1}. ${insDate(g.date)} ${g.where} - ${g.total}명`);
+  return {groups, lines, warn};
+}
+function insuranceCard(){
+  const years = [...new Set(S.schedules.map(s=>(s.date||"").slice(0,4)).filter(Boolean).concat([todayStr().slice(0,4)]))].sort();
+  if(!S.ins){
+    const t = todayStr(), up = S.schedules.filter(s=>s.status!=="취소" && s.date>=t.slice(0,7)).sort(bySchedule)[0];
+    const base = up ? up.date : t;
+    S.ins = {year:base.slice(0,4), month:+base.slice(5,7)};
+  }
+  const ym = `${S.ins.year}-${pad(S.ins.month)}`;
+  const {groups, lines, warn} = insuranceData(ym);
+  const ySel = el("select",{onchange:e=>{S.ins.year=e.target.value;render();}}, years.map(y=>el("option",{value:y},y+"년")));
+  ySel.value = S.ins.year;
+  const mSel = el("select",{onchange:e=>{S.ins.month=+e.target.value;render();}}, Array.from({length:12},(_,i)=>el("option",{value:String(i+1)},(i+1)+"월")));
+  mSel.value = String(S.ins.month);
+  const warnLines = [];
+  if(warn.noKids.size) warnLines.push(`아동 수 미입력(0명으로 계산): ${[...warn.noKids].join(", ")}`);
+  if(warn.noAddr.size) warnLines.push(`주소 미입력(장소명으로 표시): ${[...warn.noAddr].join(", ")}`);
+  if(warn.noPlace.length) warnLines.push(`장소 미입력: ${warn.noPlace.join(", ")}`);
+  const download = async()=>{
+    if(!lines.length) return toast(`${S.ins.year}년 ${S.ins.month}월에는 일정이 없습니다.`);
+    if(warnLines.length && !(await confirmBox("확인이 필요한 내용이 있습니다.\n\n" + warnLines.join("\n") + "\n\n그대로 내려받을까요?", "그대로 받기"))) return;
+    downloadHWPX(`보험문자_${S.ins.year}년_${pad(S.ins.month)}월.hwpx`, lines);
+  };
+  const copy = async()=>{
+    if(!lines.length) return toast("복사할 내용이 없습니다.");
+    const text = lines.join("\n");
+    try{ await navigator.clipboard.writeText(text); toast("문자 내용을 복사했습니다."); }
+    catch(e){ const ta = el("textarea",{style:"position:fixed;left:-9999px"}); ta.value = text; document.body.append(ta); ta.select(); try{ document.execCommand("copy"); toast("문자 내용을 복사했습니다."); }catch(_){ toast("복사하지 못했습니다. 미리보기를 직접 선택해 복사하세요."); } ta.remove(); }
+  };
+  return el("div",{class:"card"},
+    el("h3",null,"보험 문자", el("span",{class:"sub"},"선택한 달 일정을 날짜·장소별로 정리 (일정 취소 제외)")),
+    el("div",{class:"toolbar",style:"margin-bottom:8px"}, ySel, mSel,
+      el("button",{class:"btn pri",onclick:download},"보험 문자 (한글 파일)"),
+      el("button",{class:"btn",onclick:copy},"문자 내용 복사")),
+    lines.length ? el("div",{class:"inslist"}, groups.map((g,i)=>el("div",{class:"insrow"},
+      el("div",null, lines[i]),
+      el("div",{class:"mini"}, `${g.programs.join(", ")} · ${g.parts.length ? g.parts.join(" + ") : "참여 어린이집 없음"}`)))) :
+      el("div",{class:"empty",style:"padding:14px 0"},"이 달에는 일정이 없습니다."),
+    warnLines.length ? el("div",{class:"inswarn"}, warnLines.map(w=>el("div",null,"⚠ "+w))) : null,
+    el("div",{class:"legend"},`총 명수 = 어린이집마다 (아동 수 + ${INS_PLUS["어린이집"]}) + 가정마다 (아동 수 + ${INS_PLUS["가정"]}), 참여 취소한 곳 제외 · 아동 수와 주소는 목록 관리 기준`));
+}
+
+/* ---------- 전체 백업: 창고의 모든 자료를 원래 형태 그대로 엑셀 1개에 ---------- */
+// 시트 순서와 칸 이름. 제목 칸 괄호 안 영문 = 창고(Supabase) 칸 이름 (되살릴 때 씀)
+const BACKUP_SHEETS = [
+  ["schedules","일정",[["id","번호"],["date","날짜"],["start_time","시작 시간"],["end_time","종료 시간"],["program","프로그램"],["place","장소"],
+    ["daycares","참여 어린이집·가정"],["canceled_daycares","참여 취소한 곳"],["regions","권역"],["children","아동 수"],["status","상태"],["memo","비고"]]],
+  ["expenses","지출 내역",[["id","번호"],["date","일자"],["category","비목"],["description","내용"],["amount","금액"],["status","상태"],["memo","비고"]]],
+  ["budget_plan","예산 편성",[["id","번호"],["category","비목"],["amount","편성액"],["sort","순서"]]],
+  ["options","목록 관리",[["id","번호"],["kind","종류"],["name","이름"],["dtype","어린이집·가정 구분"],["places","진행 장소"],["target","연간 계획 횟수"],["region","권역"],["children","아동 수"]]],
+  ["plan_programs","기획 프로그램",[["id","번호"],["name","프로그램"],["status","기획 상태"],["institution","운영기관"],["category","분야"],["capacity","1회 정원"],
+    ["sessions","계획 횟수"],["cost_items","산출내역"],["place_status","장소 구분"],["place","장소명"],["venue","대관 후보"],["memo","비고"]]],
+  ["venues","대관 장소",[["id","번호"],["name","장소명"],["status","섭외 상태"],["region","권역"],["address","주소"],["capacity","수용 인원"],
+    ["fee","대관료"],["fee_note","대관료 기준"],["contact","연락처"],["parking","주차·버스 하차"],["memo","비고"]]]
+];
+async function fullBackup(){
+  const btn = document.getElementById("backupBtn");
+  btn.disabled = true;
+  try{
+    if(!DEMO) await loadAll();   // 다른 팀원이 방금 입력한 것까지 포함하도록 최신 자료로
+    const cell = v => v==null ? null : (typeof v==="object" ? JSON.stringify(v) : v);
+    const now = new Date();
+    const info = [["항목","내용"],["백업 일시", now.toLocaleString("ko-KR")],["백업한 사람", userName()],[null,null],["시트","자료 수"]];
+    const sheets = BACKUP_SHEETS.map(([t,name,defs])=>{
+      const cols = defs.concat([["updated_by","최종 수정자"],["updated_at","최종 수정일시"]]);
+      // 나중에 칸이 늘어나도 빠지지 않게, 정의에 없는 칸도 뒤에 붙임
+      [...new Set(S[t].flatMap(r=>Object.keys(r)))].forEach(k=>{ if(!cols.some(c=>c[0]===k)) cols.push([k,k]); });
+      const data = S[t].slice().sort((a,b)=>(+a.id||0)-(+b.id||0));
+      info.push([name, data.length]);
+      return {name,
+        rows:[cols.map(([k,l])=>`${l} (${k})`)].concat(data.map(r=>cols.map(([k])=>cell(r[k])))),
+        widths: cols.map(([k])=>/daycares|regions|places|cost_items|memo|address|description/.test(k) ? 40 : 15)};
+    });
+    info.push([null,null],
+      ["안내","홈페이지에 입력된 모든 자료를 걸러 보기와 상관없이 전부 저장한 백업 파일입니다."],
+      [null,"제목 칸 괄호 안의 영문은 창고(Supabase)의 칸 이름입니다. 되살릴 때 필요하니 바꾸지 마세요."],
+      [null,'["…","…"]처럼 대괄호로 묶인 칸은 여러 값을 담은 목록입니다.'],
+      [null,"날짜별로 모아 보관하세요. 예: 백업_2027-05-31 폴더"]);
+    const stampName = todayStr()+"_"+pad(now.getHours())+pad(now.getMinutes());
+    downloadXLSX("문화소풍_전체백업_"+stampName+".xlsx", [{name:"백업 정보", rows:info, widths:[16,90]}, ...sheets]);
+  }catch(e){
+    toast("백업하지 못했습니다: "+e.message);
+  }finally{
+    btn.disabled = false;
+  }
+}
+
+/* =========================================================
+   시작
+   ========================================================= */
+function showApp(){
+  document.getElementById("loginView").classList.add("hidden");
+  document.getElementById("appView").classList.remove("hidden");
+  document.getElementById("demoBadge").classList.toggle("hidden", !DEMO);
+  document.getElementById("userLabel").textContent = DEMO ? "" : (S.user.email + " 님");
+  document.getElementById("logoutBtn").classList.toggle("hidden", DEMO);
+  document.getElementById("pwBtn").classList.toggle("hidden", DEMO);
+}
+function showLogin(){
+  document.getElementById("appView").classList.add("hidden");
+  document.getElementById("loginView").classList.remove("hidden");
+  document.getElementById("lgEmail").focus();
+}
+document.getElementById("tabs").addEventListener("click", e=>{
+  const b = e.target.closest("button[data-tab]"); if(!b) return;
+  S.tab = b.dataset.tab; window.scrollTo(0,0); render();
+});
+document.getElementById("reloadBtn").addEventListener("click", async()=>{ await loadAll(); toast("최신 내용으로 새로고침했습니다."); });
+document.getElementById("backupBtn").addEventListener("click", fullBackup);
+document.getElementById("logoutBtn").addEventListener("click", async()=>{ await api.signOut(); location.reload(); });
+document.getElementById("pwBtn").addEventListener("click", ()=>openForm("비밀번호 변경",
+  [{k:"pw1",label:"새 비밀번호 (8자 이상)",type:"password",req:true,full:true},
+   {k:"pw2",label:"새 비밀번호 한 번 더",type:"password",req:true,full:true,
+    help:"업무 PC·행정 시스템·이메일 비밀번호와 다르게 정하세요."}], {},
+  async vals=>{
+    if(vals.pw1.length < 8) throw new Error("8자 이상으로 정하세요.");
+    if(vals.pw1 !== vals.pw2) throw new Error("두 비밀번호가 서로 다릅니다.");
+    await api.changePassword(vals.pw1);
+  }));
+document.getElementById("loginForm").addEventListener("submit", async e=>{
+  e.preventDefault();
+  const btn = document.getElementById("lgBtn"), err = document.getElementById("lgErr");
+  btn.disabled = true; err.textContent = "";
+  try{
+    S.user = await api.signIn(document.getElementById("lgEmail").value.trim(), document.getElementById("lgPw").value);
+    showApp(); await loadAll();
+  }catch(ex){ err.textContent = ex.message; }
+  btn.disabled = false;
+});
+document.addEventListener("keydown", e=>{ if(e.key==="Escape") closeModal(); });
+document.addEventListener("visibilitychange", ()=>{ if(!DEMO && S.user && document.visibilityState==="visible") loadAll(); });
+
+(async function boot(){
+  if(DEMO){ S.user = {email:"미리보기"}; showApp(); await loadAll(); return; }
+  const u = await api.currentUser();
+  if(u){ S.user = u; showApp(); await loadAll(); }
+  else showLogin();
+})();
+</script>
+</body>
+</html>
