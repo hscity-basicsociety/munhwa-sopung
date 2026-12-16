@@ -66,7 +66,7 @@ nav.tabs{display:flex;gap:4px;padding:7px 20px;background:var(--navy-2);overflow
 nav.tabs button{border:none;background:none;padding:7px 16px;color:#d3ddf0;cursor:pointer;border-radius:8px;white-space:nowrap;font-weight:600}
 nav.tabs button:hover{background:rgba(255,255,255,.1);color:#fff}
 nav.tabs button.on{background:#fff;color:var(--navy);font-weight:700}
-main{max-width:1280px;margin:0 auto;padding:20px 24px 60px}
+main{max-width:1840px;margin:0 auto;padding:20px 24px 60px}
 .demo-note{background:#fdf3e2;border:1px solid #f6d7b0;color:#8a4a12;border-radius:8px;padding:8px 12px;font-size:13px;margin-bottom:16px}
 
 /* 카드 */
@@ -109,6 +109,7 @@ th{color:var(--muted);font-weight:700;font-size:12.5px;background:#f4f6fb;border
 tbody tr:hover td{background:#f7f9fd}
 td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 td.wrap{white-space:normal;min-width:150px}
+td.memo{min-width:260px;max-width:420px;font-size:12.5px;color:#3c4458}
 td.meta{color:var(--muted);font-size:12px}
 tr.cancel td{color:#9aa1b2}
 tr.cancel td.strike{text-decoration:line-through}
@@ -2026,7 +2027,7 @@ function viewPlan(){
       el("button",{class:"btn",onclick:exportPlan},"엑셀로 내려받기"),
       el("button",{class:"btn pri",onclick:()=>editProgram(null)},"+ 프로그램 추가")),
     el("div",{class:"tbl-wrap"}, el("table",null,
-      el("thead",null, el("tr",null, ["상태","프로그램","운영기관","1회 정원","1회당 비용","1인당","계획 횟수","총비용","장소","1회당 산출내역",""]
+      el("thead",null, el("tr",null, ["상태","프로그램","운영기관","1회 정원","1회당 비용","1인당","계획 횟수","총비용","장소","1회당 산출내역","비고",""]
         .map((h,i)=>el("th",{class:[3,4,5,6,7].includes(i)?"num":null},h)))),
       el("tbody",null, plist.length ? plist.map(p=>el("tr",{class:p.status==="보류"?"cancel":null},
         el("td",null, chip(p.status||"검토중")),
@@ -2040,14 +2041,15 @@ function viewPlan(){
         el("td",{class:"wrap",style:"min-width:130px"}, chip(p.place_status||"확정"), " ",
           p.place_status==="섭외 필요" ? (p.venue ? el("span",{class:"vtag",title:"대관 후보"},p.venue) : el("span",{class:"mini"},"후보 없음")) : (p.place||"")),
         el("td",{class:"mini",style:"min-width:220px;max-width:340px"}, itemsText(p)),
+        el("td",{class:"wrap memo"}, p.memo ? el("div",{style:"white-space:pre-line"},p.memo) : el("span",{class:"mini"},"-")),
         el("td",null, el("button",{class:"btn sm",onclick:()=>editProgram(p)},"수정")))) :
-        el("tr",null, el("td",{colspan:11,class:"empty"},"기획 중인 프로그램이 없습니다."))),
+        el("tr",null, el("td",{colspan:12,class:"empty"},"기획 중인 프로그램이 없습니다."))),
       shown.length ? el("tfoot",null, el("tr",null,
         el("td",{colspan:3},`합계 (보류 제외 ${shown.length}개)`),
         el("td",{class:"num"}), el("td"), el("td"),
         el("td",{class:"num"}, fmt(shown.reduce((a,p)=>a+(+p.sessions||0),0))+"회"),
         el("td",{class:"num"}, fmt(shown.reduce((a,p)=>a+totalCost(p),0))),
-        el("td",{colspan:3}))) : null)));
+        el("td",{colspan:4}))) : null)));
 
   // 대관 장소 표
   const vf = S.vf;
@@ -2077,7 +2079,7 @@ function viewPlan(){
           el("td",{class:"wrap mini",style:"min-width:130px"}, v.parking||""),
           el("td",null, v.contact||""),
           el("td",{class:"wrap"}, used.length ? used.map(p=>el("span",{class:"vtag"},p.name)) : el("span",{class:"mini"},"-")),
-          el("td",{class:"wrap mini",style:"min-width:120px"}, v.memo||""),
+          el("td",{class:"wrap memo"}, v.memo ? el("div",{style:"white-space:pre-line"},v.memo) : el("span",{class:"mini"},"-")),
           el("td",null, el("button",{class:"btn sm",onclick:()=>editVenue(v)},"수정")));
       }) : el("tr",null, el("td",{colspan:11,class:"empty"},"등록된 대관 장소가 없습니다."))))));
   return el("div",null, kpis, progCard, venueCard);
