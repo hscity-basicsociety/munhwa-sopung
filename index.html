@@ -20,7 +20,8 @@
                  daycare → dtype(어린이집/가정), region(권역), children(아동 수), phone(전화번호)
                  공통 → sort(목록 순서, 작은 것부터)  ※ phone·sort 칸은 2026. 12. 16. 추가
   - plan_programs 기획: name, status(검토중/확정/보류), institution, category, capacity, sessions,
-                 cost_items(jsonb [{name,price,qty,unit}]), place_status(확정/섭외 필요), place, venue, memo, sort(순서)
+                 cost_items(jsonb [{name,price,qty,unit}]), place_status(확정/섭외 필요), place, venue, memo, sort(순서),
+                 months(운영 가능 월: "상시" 또는 "3,4,5")
   - venues       대관 장소: name, status, region, address, capacity, fee, fee_note, contact, parking, memo, sort(순서)
 
   [쉽게 바꾸는 숫자] 스크립트 위쪽
@@ -115,6 +116,27 @@ td.txt,td.memo{text-align:left}
 td .acts{justify-content:center}
 td>.mv{justify-content:center}
 .pcell{margin-top:4px;line-height:1.35}
+.mpick{display:flex;flex-direction:column;gap:6px}
+.mpick .mrow{display:flex;gap:6px;align-items:center}
+.mpick .mgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
+.mbtn{border:1px solid #d3d9e6;background:#fff;border-radius:7px;padding:6px 0;cursor:pointer;color:var(--text);font-size:13px}
+.mbtn.always{padding:6px 18px;font-weight:700}
+.mbtn.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:700}
+.mbtn.always.on{background:var(--accent);border-color:var(--accent)}
+.mbtn.off{opacity:.35;cursor:default}
+.mcal-wrap{overflow-x:auto}
+.mcal{width:100%;table-layout:auto}
+.mcal th{white-space:normal;min-width:96px;font-size:12.5px;line-height:1.35;color:var(--text)}
+.mcal th .mini{font-weight:400;margin-top:2px}
+.mcal th.mc-m,.mcal td.mc-m{width:56px;min-width:56px;font-weight:700;background:#f4f6fb;color:var(--navy)}
+.mcal th.mc-cnt{min-width:84px}
+.mcal td{padding:0 6px;height:32px}
+.mcal td.mc-on,.mcal tbody tr:hover td.mc-on{background:#dbe6f8;color:var(--navy);font-weight:700;font-size:12.5px;box-shadow:inset 3px 0 0 var(--navy)}
+.mcal td.mc-always,.mcal tbody tr:hover td.mc-always{background:#fdeedd;color:#c2620f;font-weight:700;box-shadow:inset 3px 0 0 var(--accent)}
+.mcal .mc-vt{writing-mode:vertical-rl;letter-spacing:6px;font-size:14px}
+.mcal .hold{opacity:.45}
+.mcal td.mc-cnt{font-weight:700;color:var(--navy)}
+.mcal td.mc-cnt.zero{color:#b9c0ce;font-weight:400}
 th{color:var(--muted);font-weight:700;font-size:12.5px;background:#f4f6fb;border-bottom-color:#d9dfeb}
 tbody tr:hover td{background:#f7f9fd}
 td.num,th.num{text-align:center;font-variant-numeric:tabular-nums}
@@ -688,7 +710,8 @@ function demoData(){
     ["숲 생태 놀이","","환경",20,10,"보류","섭외 필요","",null,it([["강사비",200000,1,"회"],["재료비",5000,20,"명"]]),"운영기관 미정, 예산 여유 시 추진"]
   ];
   const plan_programs = pp.map(r=>({id:++id,name:r[0],institution:r[1],category:r[2],capacity:r[3],sessions:r[4],status:r[5],
-    place_status:r[6],place:r[7],venue:r[8],cost_items:r[9],memo:r[10],updated_by:by,updated_at:now}));
+    place_status:r[6],place:r[7],venue:r[8],cost_items:r[9],memo:r[10],updated_by:by,updated_at:now,
+    months:{"AI 놀이 체험":"상시","역사 탐험대":"3,4,5,9,10,11","미술 놀이터":"4,5,6","환경 교실":"4,5,6,7,8,9,10","신나는 체육":"5,6,9,10","단체공연 관람①":"5","단체공연 관람②":"10,12"}[r[0]]||null}));
   const vv = [
     ["동탄 공연장(예시)","동탄","가능","화성시 동탄○○로 00 (예시 주소)",400,1500000,"1회(3시간) 기준","031-000-0000","대형버스 하차 가능, 주차 50대","5월 평일 오전 대관 가능"],
     ["병점 문화홀(예시)","병점","알아보는 중","화성시 병점○○길 00 (예시 주소)",300,1200000,"1회(2시간) 기준","031-000-0001","버스 하차 공간 확인 필요",""],
@@ -797,6 +820,24 @@ async function moveOpt(o, dir){
   }catch(e){ toast("순서를 바꾸지 못했습니다: "+e.message); }
   S.moving = false;
   render();
+}
+// 운영 가능 월: "상시" 또는 "3,4,5,11" 처럼 저장
+function monthsOf(v){
+  const t = String(v||"").trim();
+  if(t==="상시") return {always:true, list:[]};
+  const list = [...new Set(t.split(/[^0-9]+/).map(Number).filter(n=>n>=1 && n<=12))].sort((a,b)=>a-b);
+  return {always:false, list};
+}
+// 이어진 달끼리 묶기: [3,4,5,9] → [[3,5],[9,9]]
+function monthRuns(list){
+  const out = [];
+  list.forEach(m=>{ const last = out[out.length-1]; if(last && last[1]===m-1) last[1]=m; else out.push([m,m]); });
+  return out;
+}
+const runLabel = ([a,b]) => a===b ? `${a}월` : `${a}~${b}월`;
+function monthsText(v){
+  const m = monthsOf(v);
+  return m.always ? "상시" : m.list.length ? monthRuns(m.list).map(runLabel).join(", ") : "";
 }
 // 기획 프로그램·대관 장소 순서: sort 칸이 있으면 그 순서, 아직 한 번도 안 바꿨으면 상태순 → 등록순
 function orderBy(list, STATUS){
@@ -936,7 +977,19 @@ function openForm(title, fields, init, onSave, onDelete){
   for(const f of fields){
     let inp;
     const v = init[f.k] ?? f.def ?? "";
-    if(f.type==="multi"){
+    if(f.type==="months"){
+      // 상시 + 1~12월 단추 (상시를 고르면 달 단추는 흐려지고 무시됨)
+      const cur = monthsOf(v);
+      inp = el("div",{class:"mpick"});
+      const alw = el("button",{type:"button",class:"mbtn always"+(cur.always?" on":"")},"상시");
+      const btns = Array.from({length:12},(_,i)=>el("button",{type:"button",class:"mbtn"+(cur.list.includes(i+1)?" on":"")+(cur.always?" off":"")},(i+1)+"월"));
+      btns.forEach((b,i)=>b.dataset.m = i+1);
+      alw.addEventListener("click", ()=>{ alw.classList.toggle("on"); const on = alw.classList.contains("on"); btns.forEach(b=>b.classList.toggle("off", on)); });
+      btns.forEach(b=>b.addEventListener("click", ()=>{ if(alw.classList.contains("on")) return; b.classList.toggle("on"); }));
+      const clr = el("button",{type:"button",class:"btn sm",onclick:()=>{ alw.classList.remove("on"); btns.forEach(b=>b.classList.remove("on","off")); }},"모두 해제");
+      inp.append(el("div",{class:"mrow"}, alw, clr), el("div",{class:"mgrid"}, btns));
+      inp._months = () => alw.classList.contains("on") ? "상시" : (btns.filter(b=>b.classList.contains("on")).map(b=>b.dataset.m).join(",") || null);
+    }else if(f.type==="multi"){
       const sel = Array.isArray(init[f.k]) ? init[f.k] : [];
       const canceled = f.cancelKey && Array.isArray(init[f.cancelKey]) ? init[f.cancelKey] : [];
       const list = f.options();
@@ -1125,7 +1178,7 @@ function openForm(title, fields, init, onSave, onDelete){
     }
     inputs[f.k] = inp;
     const head = el("span",null,f.label, f.req?el("span",{class:"req"}," *"):"", inp._count||null);
-    form.append(f.type==="multi" || f.type==="items" || f.type==="strlist"
+    form.append(f.type==="multi" || f.type==="items" || f.type==="strlist" || f.type==="months"
       ? el("div",{class:"fld"+(f.full?" full":"")}, head, inp._wrap || inp)
       : el("label",{class:f.full?"full":null}, head, inp._wrap || inp));
     if(f.help) form.append(el("div",{class:"fhelp"+(f.full?" full":"")}, f.help));
@@ -1147,6 +1200,7 @@ function openForm(title, fields, init, onSave, onDelete){
         continue;
       }
       if(f.type==="items"){ vals[f.k] = inputs[f.k]._items(); continue; }
+      if(f.type==="months"){ vals[f.k] = inputs[f.k]._months(); continue; }
       if(f.type==="strlist"){
         const v = inputs[f.k]._list();
         if(f.req && !v.length){ errBox.textContent = `'${f.label}'을(를) 한 개 이상 입력하세요.`; inputs[f.k].focus(); return; }
@@ -2033,6 +2087,8 @@ function programFields(){
     {k:"category",label:"분야",ph:"예: AI·역사·예술·환경·체육·공연",list:()=>[...new Set(["AI","역사","예술","환경","체육","공연",...S.plan_programs.map(p=>p.category).filter(Boolean)])]},
     {k:"capacity",label:"1회 참여 가능 인원(명)",type:"number"},
     {k:"sessions",label:"계획 운영 횟수(회)",type:"number"},
+    {k:"months",label:"운영 가능 월",type:"months",full:true,
+      help:"운영할 수 있는 달을 누르세요(여러 개 가능). 1년 내내 가능하면 '상시'. 기획 탭 맨 아래 달력에 표시됩니다."},
     {k:"cost_items",label:"1회당 산출내역",type:"items",full:true,
       onInput:inp=>{
         const items = inp.cost_items._items();
@@ -2167,13 +2223,46 @@ function viewPlan(){
           el("td",{class:"wrap memo"}, v.memo ? el("div",{style:"white-space:pre-line"},v.memo) : el("span",{class:"mini"},"-")),
           el("td",null, el("button",{class:"btn sm",onclick:()=>editVenue(v)},"수정")));
       }) : el("tr",null, el("td",{colspan:12,class:"empty"},"등록된 대관 장소가 없습니다."))))));
-  return el("div",null, kpis, progCard, venueCard);
+  return el("div",null, kpis, progCard, venueCard, monthCalendarCard(pAll));
+}
+// 프로그램별 운영 가능 월 달력: 세로 = 1~12월, 가로 = 프로그램 (기획 표 순서)
+function monthCalendarCard(plans){
+  const info = plans.map(p=>({p, m:monthsOf(p.months), hold:p.status==="보류"}));
+  const cnt = m => info.filter(x=>!x.hold && (x.m.always || x.m.list.includes(m))).length;
+  const unset = info.filter(x=>!x.m.always && !x.m.list.length).length;
+  const body = [];
+  for(let m=1; m<=12; m++){
+    const cells = [el("td",{class:"mc-m"}, m+"월")];
+    info.forEach(x=>{
+      const hc = x.hold ? " hold" : "";
+      if(x.m.always){
+        if(m===1) cells.push(el("td",{class:"mc-always"+hc, rowspan:12}, el("span",{class:"mc-vt"},"상시")));
+        return;
+      }
+      const run = monthRuns(x.m.list).find(([a,b])=>m>=a && m<=b);
+      if(run){ if(run[0]===m) cells.push(el("td",{class:"mc-on"+hc, rowspan:run[1]-run[0]+1}, runLabel(run))); return; }
+      cells.push(el("td",{class:"mc-off"}));
+    });
+    const c = cnt(m);
+    cells.push(el("td",{class:"mc-cnt"+(c?"":" zero")}, c+"개"));
+    body.push(el("tr",null, cells));
+  }
+  return el("div",{class:"card"},
+    el("h3",null,"프로그램별 운영 가능 월", el("span",{class:"sub"},
+      "프로그램 [수정]에서 '운영 가능 월'을 고르면 표시됩니다 · 순서는 위 기획 표와 같음" + (unset ? ` · 미입력 ${unset}개` : ""))),
+    plans.length ? el("div",{class:"mcal-wrap"}, el("table",{class:"keep mcal"},
+      el("thead",null, el("tr",null, el("th",{class:"mc-m"},"월"),
+        info.map(x=>el("th",{class:x.hold?"hold":null,title:x.p.name}, x.p.name,
+          el("div",{class:"mini"}, x.hold ? "보류" : (monthsText(x.p.months) || "미입력")))),
+        el("th",{class:"mc-cnt"},"가능 프로그램"))),
+      el("tbody",null, body)))
+    : el("div",{class:"empty"},"기획 중인 프로그램이 없습니다."));
 }
 function exportPlan(){
   const ps = orderedPlans();
   const live = ps.filter(p=>p.status!=="보류");
-  const s1 = [["상태","프로그램","분야","운영기관","1회 정원(명)","1회당 비용(원)","1인당 비용(원)","계획 횟수(회)","총비용(원)","장소","장소명·대관 후보","1회당 산출내역","비고"]]
-    .concat(ps.map(p=>[p.status,p.name,p.category,p.institution,num(p.capacity),perCost(p),perHead(p),num(p.sessions),totalCost(p),p.place_status,p.place_status==="섭외 필요"?(p.venue||""):(p.place||""),itemsText(p),p.memo]));
+  const s1 = [["상태","프로그램","분야","운영기관","1회 정원(명)","1회당 비용(원)","1인당 비용(원)","계획 횟수(회)","총비용(원)","장소","장소명·대관 후보","1회당 산출내역","비고","운영 가능 월"]]
+    .concat(ps.map(p=>[p.status,p.name,p.category,p.institution,num(p.capacity),perCost(p),perHead(p),num(p.sessions),totalCost(p),p.place_status,p.place_status==="섭외 필요"?(p.venue||""):(p.place||""),itemsText(p),p.memo,monthsText(p.months)]));
   const tot = live.reduce((a,p)=>a+totalCost(p),0);
   s1.push([`합계 (보류 제외 ${live.length}개)`,null,null,null,null,null,null,live.reduce((a,p)=>a+(+p.sessions||0),0),tot]);
   s1.push(["프로그램 배정액",null,null,null,null,null,null,null,PROGRAM_BUDGET,null,PROGRAM_BUDGET_NOTE]);
@@ -2374,7 +2463,7 @@ const BACKUP_SHEETS = [
   ["budget_plan","예산 편성",[["id","번호"],["category","비목"],["amount","편성액"],["sort","순서"]]],
   ["options","목록 관리",[["id","번호"],["kind","종류"],["name","이름"],["dtype","어린이집·가정 구분"],["phone","전화번호"],["sort","순서"],["places","진행 장소"],["target","연간 계획 횟수"],["region","권역"],["children","아동 수"]]],
   ["plan_programs","기획 프로그램",[["id","번호"],["name","프로그램"],["status","기획 상태"],["institution","운영기관"],["category","분야"],["capacity","1회 정원"],
-    ["sessions","계획 횟수"],["cost_items","산출내역"],["place_status","장소 구분"],["place","장소명"],["venue","대관 후보"],["memo","비고"],["sort","순서"]]],
+    ["sessions","계획 횟수"],["cost_items","산출내역"],["place_status","장소 구분"],["place","장소명"],["venue","대관 후보"],["memo","비고"],["months","운영 가능 월"],["sort","순서"]]],
   ["venues","대관 장소",[["id","번호"],["name","장소명"],["status","섭외 상태"],["region","권역"],["address","주소"],["capacity","수용 인원"],
     ["fee","대관료"],["fee_note","대관료 기준"],["contact","연락처"],["parking","주차·버스 하차"],["memo","비고"],["sort","순서"]]]
 ];
