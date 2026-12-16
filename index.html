@@ -20,8 +20,8 @@
                  daycare → dtype(어린이집/가정), region(권역), children(아동 수), phone(전화번호)
                  공통 → sort(목록 순서, 작은 것부터)  ※ phone·sort 칸은 2026. 12. 16. 추가
   - plan_programs 기획: name, status(검토중/확정/보류), institution, category, capacity, sessions,
-                 cost_items(jsonb [{name,price,qty,unit}]), place_status(확정/섭외 필요), place, venue, memo
-  - venues       대관 장소: name, status, region, address, capacity, fee, fee_note, contact, parking, memo
+                 cost_items(jsonb [{name,price,qty,unit}]), place_status(확정/섭외 필요), place, venue, memo, sort(순서)
+  - venues       대관 장소: name, status, region, address, capacity, fee, fee_note, contact, parking, memo, sort(순서)
 
   [쉽게 바꾸는 숫자] 스크립트 위쪽
   - VISITS_PER_PLACE   어린이집·가정 1곳당 연간 참여 목표 (지금 7회)
@@ -111,6 +111,7 @@ th,td{padding:8px 10px;border:1px solid var(--line);text-align:center;vertical-a
 th{border-color:#d9dfeb}
 td.txt,td.memo{text-align:left}
 td .acts{justify-content:center}
+td>.mv{justify-content:center}
 th{color:var(--muted);font-weight:700;font-size:12.5px;background:#f4f6fb;border-bottom-color:#d9dfeb}
 tbody tr:hover td{background:#f7f9fd}
 td.num,th.num{text-align:center;font-variant-numeric:tabular-nums}
@@ -794,6 +795,38 @@ async function moveOpt(o, dir){
   S.moving = false;
   render();
 }
+// 기획 프로그램·대관 장소 순서: sort 칸이 있으면 그 순서, 아직 한 번도 안 바꿨으면 상태순 → 등록순
+function orderBy(list, STATUS){
+  const si = x => { const i = STATUS.indexOf(x.status); return i < 0 ? 99 : i; };
+  return list.slice().sort((a,b)=> (a.sort==null)-(b.sort==null) || (a.sort||0)-(b.sort||0) || si(a)-si(b) || (+a.id||0)-(+b.id||0));
+}
+const orderedPlans = () => orderBy(S.plan_programs, PLAN_STATUS);
+const orderedVenues = () => orderBy(S.venues, VENUE_STATUS);
+// 새로 추가할 때 순서: 이미 순서를 정해 둔 표면 맨 끝, 아니면 비워 둠(상태순 유지)
+const nextSortIn = arr => arr.length && arr.every(x=>x.sort!=null) ? Math.max(...arr.map(x=>+x.sort))+1 : null;
+// full: 전체 순서, visible: 지금 화면에 보이는 줄 (걸러 보기 중이면 보이는 이웃과 자리 바꿈)
+async function moveRec(table, full, visible, o, dir){
+  if(S.moving) return;
+  const i = visible.indexOf(o), j = i + dir;
+  if(i < 0 || j < 0 || j >= visible.length) return;
+  const arr = full.slice(), a = arr.indexOf(o), b = arr.indexOf(visible[j]);
+  [arr[a], arr[b]] = [arr[b], arr[a]];
+  S.moving = true;
+  try{
+    for(let k=0; k<arr.length; k++){
+      if(arr[k].sort !== k+1){
+        const r = await api.update(table, arr[k].id, {sort:k+1, updated_by:userName(), updated_at:new Date().toISOString()});
+        const idx = S[table].findIndex(x=>x.id===arr[k].id); if(idx>=0) S[table][idx] = r;
+      }
+    }
+  }catch(e){ toast("순서를 바꾸지 못했습니다: "+e.message); }
+  S.moving = false;
+  render();
+}
+const recMoveBtns = (table, full, visible, o) => { const i = visible.indexOf(o);
+  return el("span",{class:"mv"},
+    el("button",{class:"btn sm",title:"위로",disabled:i<=0?"":null,onclick:()=>moveRec(table,full,visible,o,-1)},"▲"),
+    el("button",{class:"btn sm",title:"아래로",disabled:i>=visible.length-1?"":null,onclick:()=>moveRec(table,full,visible,o,1)},"▼")); };
 function moveBtns(o, list){
   const group = list.filter(x=>o.kind!=="daycare" || x.region===o.region);
   const i = group.indexOf(o);
@@ -2013,7 +2046,7 @@ function programFields(){
 }
 function editProgram(p){
   openForm(p ? "기획 프로그램 수정" : "기획 프로그램 추가", programFields(), p || {},
-    vals => saveRow("plan_programs", vals, p && p.id),
+    vals => saveRow("plan_programs", p ? vals : {...vals, sort:nextSortIn(S.plan_programs)}, p && p.id),
     p ? () => deleteRow("plan_programs", p.id) : null);
 }
 function venueFields(){
@@ -2032,7 +2065,7 @@ function venueFields(){
 }
 function editVenue(v){
   openForm(v ? "대관 장소 수정" : "대관 장소 추가", venueFields(), v || {},
-    vals => saveRow("venues", vals, v && v.id),
+    vals => saveRow("venues", v ? vals : {...vals, sort:nextSortIn(S.venues)}, v && v.id),
     v ? () => deleteRow("venues", v.id) : null);
 }
 function viewPlan(){
@@ -2059,8 +2092,8 @@ function viewPlan(){
 
   // 프로그램 표
   const pf = S.pf;
-  const plist = S.plan_programs.filter(p=>!pf.status || p.status===pf.status)
-    .sort((a,b)=>PLAN_STATUS.indexOf(a.status)-PLAN_STATUS.indexOf(b.status) || a.id-b.id);
+  const pAll = orderedPlans();
+  const plist = pAll.filter(p=>!pf.status || p.status===pf.status);
   const pSel = el("select",{onchange:e=>{pf.status=e.target.value;render();}}, el("option",{value:""},"전체 상태"), PLAN_STATUS.map(s=>el("option",{value:s},s)));
   pSel.value = pf.status;
   const shown = plist.filter(p=>p.status!=="보류");
@@ -2070,9 +2103,10 @@ function viewPlan(){
       el("button",{class:"btn",onclick:exportPlan},"엑셀로 내려받기"),
       el("button",{class:"btn pri",onclick:()=>editProgram(null)},"+ 프로그램 추가")),
     el("div",{class:"tbl-wrap"}, el("table",null,
-      el("thead",null, el("tr",null, ["상태","프로그램","운영기관","1회 정원","1회당 비용","1인당","계획 횟수","총비용","장소","1회당 산출내역","비고",""]
-        .map((h,i)=>el("th",{class:[3,4,5,6,7].includes(i)?"num":null},h)))),
+      el("thead",null, el("tr",null, ["순서","상태","프로그램","운영기관","1회 정원","1회당 비용","1인당","계획 횟수","총비용","장소","1회당 산출내역","비고",""]
+        .map((h,i)=>el("th",{class:[4,5,6,7,8].includes(i)?"num":null},h)))),
       el("tbody",null, plist.length ? plist.map(p=>el("tr",{class:p.status==="보류"?"cancel":null},
+        el("td",null, recMoveBtns("plan_programs", pAll, plist, p)),
         el("td",null, chip(p.status||"검토중")),
         el("td",{class:"wrap",style:"min-width:120px"}, el("b",null,p.name||""), p.category?el("div",{class:"mini"},p.category):null),
         el("td",null, p.institution || el("span",{class:"mini"},"미정")),
@@ -2086,9 +2120,9 @@ function viewPlan(){
         el("td",{class:"mini txt",style:"min-width:220px;max-width:340px"}, itemsText(p)),
         el("td",{class:"wrap memo"}, p.memo ? el("div",{style:"white-space:pre-line"},p.memo) : el("span",{class:"mini"},"-")),
         el("td",null, el("button",{class:"btn sm",onclick:()=>editProgram(p)},"수정")))) :
-        el("tr",null, el("td",{colspan:12,class:"empty"},"기획 중인 프로그램이 없습니다."))),
+        el("tr",null, el("td",{colspan:13,class:"empty"},"기획 중인 프로그램이 없습니다."))),
       shown.length ? el("tfoot",null, el("tr",null,
-        el("td",{colspan:3},`합계 (보류 제외 ${shown.length}개)`),
+        el("td",{colspan:4},`합계 (보류 제외 ${shown.length}개)`),
         el("td",{class:"num"}), el("td"), el("td"),
         el("td",{class:"num"}, fmt(shown.reduce((a,p)=>a+(+p.sessions||0),0))+"회"),
         el("td",{class:"num"}, fmt(shown.reduce((a,p)=>a+totalCost(p),0))),
@@ -2096,8 +2130,8 @@ function viewPlan(){
 
   // 대관 장소 표
   const vf = S.vf;
-  const vlist = S.venues.filter(v=>(!vf.region||v.region===vf.region)&&(!vf.status||v.status===vf.status))
-    .sort((a,b)=>VENUE_STATUS.indexOf(a.status)-VENUE_STATUS.indexOf(b.status) || a.id-b.id);
+  const vAll = orderedVenues();
+  const vlist = vAll.filter(v=>(!vf.region||v.region===vf.region)&&(!vf.status||v.status===vf.status));
   const vrSel = el("select",{onchange:e=>{vf.region=e.target.value;render();}}, el("option",{value:""},"전체 권역"), REGIONS.map(r=>el("option",{value:r},r)));
   vrSel.value = vf.region;
   const vsSel = el("select",{onchange:e=>{vf.status=e.target.value;render();}}, el("option",{value:""},"전체 상태"), VENUE_STATUS.map(s=>el("option",{value:s},s)));
@@ -2108,11 +2142,12 @@ function viewPlan(){
       el("button",{class:"btn",onclick:()=>exportVenues(vlist)},"엑셀로 내려받기"),
       el("button",{class:"btn pri",onclick:()=>editVenue(null)},"+ 장소 추가")),
     el("div",{class:"tbl-wrap"}, el("table",null,
-      el("thead",null, el("tr",null, ["상태","장소명","권역","수용 인원","대관료(원)","주소","주차·버스 하차","연락처","연결된 프로그램","비고",""]
-        .map((h,i)=>el("th",{class:(i===3||i===4)?"num":null},h)))),
+      el("thead",null, el("tr",null, ["순서","상태","장소명","권역","수용 인원","대관료(원)","주소","주차·버스 하차","연락처","연결된 프로그램","비고",""]
+        .map((h,i)=>el("th",{class:(i===4||i===5)?"num":null},h)))),
       el("tbody",null, vlist.length ? vlist.map(v=>{
         const used = S.plan_programs.filter(p=>p.venue===v.name);
         return el("tr",{class:v.status==="불가"?"cancel":null},
+          el("td",null, recMoveBtns("venues", vAll, vlist, v)),
           el("td",null, chip(v.status||"알아보는 중")),
           el("td",{class:"wrap",style:"min-width:120px"}, el("b",null,v.name||"")),
           el("td",null, regionTag(v.region)),
@@ -2124,11 +2159,11 @@ function viewPlan(){
           el("td",{class:"wrap"}, used.length ? used.map(p=>el("span",{class:"vtag"},p.name)) : el("span",{class:"mini"},"-")),
           el("td",{class:"wrap memo"}, v.memo ? el("div",{style:"white-space:pre-line"},v.memo) : el("span",{class:"mini"},"-")),
           el("td",null, el("button",{class:"btn sm",onclick:()=>editVenue(v)},"수정")));
-      }) : el("tr",null, el("td",{colspan:11,class:"empty"},"등록된 대관 장소가 없습니다."))))));
+      }) : el("tr",null, el("td",{colspan:12,class:"empty"},"등록된 대관 장소가 없습니다."))))));
   return el("div",null, kpis, progCard, venueCard);
 }
 function exportPlan(){
-  const ps = [...S.plan_programs].sort((a,b)=>PLAN_STATUS.indexOf(a.status)-PLAN_STATUS.indexOf(b.status) || a.id-b.id);
+  const ps = orderedPlans();
   const live = ps.filter(p=>p.status!=="보류");
   const s1 = [["상태","프로그램","분야","운영기관","1회 정원(명)","1회당 비용(원)","1인당 비용(원)","계획 횟수(회)","총비용(원)","장소","장소명·대관 후보","1회당 산출내역","비고"]]
     .concat(ps.map(p=>[p.status,p.name,p.category,p.institution,num(p.capacity),perCost(p),perHead(p),num(p.sessions),totalCost(p),p.place_status,p.place_status==="섭외 필요"?(p.venue||""):(p.place||""),itemsText(p),p.memo]));
@@ -2332,9 +2367,9 @@ const BACKUP_SHEETS = [
   ["budget_plan","예산 편성",[["id","번호"],["category","비목"],["amount","편성액"],["sort","순서"]]],
   ["options","목록 관리",[["id","번호"],["kind","종류"],["name","이름"],["dtype","어린이집·가정 구분"],["phone","전화번호"],["sort","순서"],["places","진행 장소"],["target","연간 계획 횟수"],["region","권역"],["children","아동 수"]]],
   ["plan_programs","기획 프로그램",[["id","번호"],["name","프로그램"],["status","기획 상태"],["institution","운영기관"],["category","분야"],["capacity","1회 정원"],
-    ["sessions","계획 횟수"],["cost_items","산출내역"],["place_status","장소 구분"],["place","장소명"],["venue","대관 후보"],["memo","비고"]]],
+    ["sessions","계획 횟수"],["cost_items","산출내역"],["place_status","장소 구분"],["place","장소명"],["venue","대관 후보"],["memo","비고"],["sort","순서"]]],
   ["venues","대관 장소",[["id","번호"],["name","장소명"],["status","섭외 상태"],["region","권역"],["address","주소"],["capacity","수용 인원"],
-    ["fee","대관료"],["fee_note","대관료 기준"],["contact","연락처"],["parking","주차·버스 하차"],["memo","비고"]]]
+    ["fee","대관료"],["fee_note","대관료 기준"],["contact","연락처"],["parking","주차·버스 하차"],["memo","비고"],["sort","순서"]]]
 ];
 async function fullBackup(){
   const btn = document.getElementById("backupBtn");
