@@ -1793,7 +1793,8 @@ function exportSchedules(){
   rows.push([`합계 ${list.length}건 (취소 제외 프로그램 ${act.length}회)`,null,null,null,null,"어린이집·가정 참여 횟수(취소 제외)",act.reduce((a,s)=>a+dcList(s).length,0),null,null,act.reduce((a,s)=>a+(+s.children||0),0)]);
   downloadXLSX("문화소풍_일정_"+todayStr()+".xlsx",
     [{name:"일정", rows, widths:[14,7,7,20,20,40,10,24,16,11,8,24,12,20], bold:[rows.length-1],
-      center:[0,1,2,6,9,10,12], merges:[[rows.length-1,0,4]]}]);
+      center:[0,1,2,6,9,10,12], merges:[[rows.length-1,0,4]],
+      muted: list.map((s,i)=>s.status==="취소"?i+1:-1).filter(i=>i>0), note:"회색 줄 = 취소 (합계에서 제외)"}]);
 }
 
 /* ---------- 예산 ---------- */
@@ -2272,26 +2273,29 @@ function exportPlan(){
   s1.push([null,null,null,null,null,null,"프로그램 배정액",null,null,PROGRAM_BUDGET,PROGRAM_BUDGET_NOTE]);
   s1.push([null,null,null,null,null,null,tot>PROGRAM_BUDGET?"배정액 초과":"배정액 잔액",null,null,Math.abs(tot-PROGRAM_BUDGET)]);
   const s2 = [["프로그램","항목","단가(원)","수량","단위","금액(원)"]];
-  ps.forEach(p=>{ itemsOf(p).forEach(i=>s2.push([p.name,i.name,num(i.price),num(i.qty),i.unit,(+i.price||0)*(+i.qty||0)])); s2.push([p.name+" 1회 소계",null,null,null,null,perCost(p)]); });
+  const mute2 = [];
+  ps.forEach(p=>{ itemsOf(p).forEach(i=>{ if(p.status==="보류") mute2.push(s2.length); s2.push([p.name,i.name,num(i.price),num(i.qty),i.unit,(+i.price||0)*(+i.qty||0)]); }); s2.push([p.name+" 1회 소계",null,null,null,null,perCost(p)]); });
   const bold2 = s2.map((r,i)=>String(r[0]).endsWith(" 1회 소계")?i:-1).filter(i=>i>0);
   const s3 = venueRows(S.venues);
   downloadXLSX("문화소풍_기획_"+todayStr()+".xlsx", [
     {name:"프로그램별 기획", title:"아이모두 문화소풍 프로그램별 기획", rows:s1,
       widths:[6,9,20,8,18,10,14,13,11,14,10,20,32,42,13],
       wrap:[2,4,11,12,13], center:[0,1,3,5,8,10,14],
+      muted: ps.map((p,i)=>p.status==="보류"?i+1:-1).filter(i=>i>0), note:"회색 줄 = 보류 (합계에서 제외)",
       bold:[n,n+1,n+2], merges:[[n,0,5],[n,6,7],[n+1,0,5],[n+1,6,7],[n+1,10,14],[n+2,0,5],[n+2,6,7],[n+2,10,14]]},
-    {name:"산출내역", title:"아이모두 문화소풍 프로그램별 1회당 산출내역", rows:s2, widths:[24,20,13,8,8,14], bold:bold2, center:[3,4]},
-    {name:"대관 장소 후보", rows:s3, widths:VENUE_WIDTHS}
+    {name:"산출내역", title:"아이모두 문화소풍 프로그램별 1회당 산출내역", rows:s2, widths:[24,20,13,8,8,14], bold:bold2, center:[3,4], muted:mute2, note:mute2.length?"회색 줄 = 보류 프로그램":""},
+    {name:"대관 장소 후보", rows:s3, widths:VENUE_WIDTHS, ...venueMuted(S.venues)}
   ]);
 }
 const VENUE_WIDTHS = [11,20,7,12,13,16,34,26,15,22,24];
+const venueMuted = list => { const m = list.map((v,i)=>v.status==="불가"?i+1:-1).filter(i=>i>0); return {muted:m, note:m.length?"회색 줄 = 섭외 불가":""}; };
 function venueRows(list){
   return [["상태","장소명","권역","수용 인원(명)","대관료(원)","대관료 기준","주소","주차·버스 하차","연락처","연결된 프로그램","비고"]]
     .concat(list.map(v=>[v.status,v.name,v.region,num(v.capacity),num(v.fee),v.fee_note,v.address,v.parking,v.contact,S.plan_programs.filter(p=>p.venue===v.name).map(p=>p.name).join(", "),v.memo]));
 }
 // 대관 장소 후보만 내려받기 (화면에서 걸러 본 그대로)
 function exportVenues(list){
-  downloadXLSX("문화소풍_대관장소후보_"+todayStr()+".xlsx", [{name:"대관 장소 후보", rows:venueRows(list), widths:VENUE_WIDTHS}]);
+  downloadXLSX("문화소풍_대관장소후보_"+todayStr()+".xlsx", [{name:"대관 장소 후보", rows:venueRows(list), widths:VENUE_WIDTHS, ...venueMuted(list)}]);
 }
 
 /* ---------- 엑셀(.xlsx) 내려받기 : 외부 프로그램 없이 직접 만듦 ---------- */
@@ -2335,15 +2339,18 @@ function downloadXLSX(fileName, sheets){
     const wrap = new Set(sh.wrap || widths.map((w,i)=>w>=20?i:-1).filter(i=>i>=0));
     const center = new Set(sh.center || widths.map((w,i)=>w<=11?i:-1).filter(i=>i>=0));   // 좁은 칸은 가운데
     const bold = new Set(sh.bold || []);
+    const muted = new Set(sh.muted || []);       // 보류·취소처럼 회색으로 표시할 행
+    const MUTE = {2:12, 4:13, 5:14, 9:15, 10:16};
     const off = sh.plain ? 0 : 3;              // 제목(1행)·기준일(2행)·빈 줄(3행) 다음에 머리글
     const hdr = off + 1;                         // 머리글 행 번호(엑셀 기준)
     const out = [];
     if(!sh.plain){
       out.push(`<row r="1" ht="30" customHeight="1"><c r="A1" t="inlineStr" s="7"><is><t xml:space="preserve">${xesc(sh.title || ("아이모두 문화소풍 " + sh.name))}</t></is></c></row>`);
-      out.push(`<row r="2"><c r="A2" t="inlineStr" s="8"><is><t xml:space="preserve">${xesc("기준일: " + stamp + "  ·  화성특례시 기본사회담당관")}</t></is></c></row>`);
+      out.push(`<row r="2"><c r="A2" t="inlineStr" s="8"><is><t xml:space="preserve">${xesc((sh.note ? sh.note + "      " : "") + "기준일: " + stamp + "  ·  화성특례시 기본사회담당관")}</t></is></c></row>`);
     }
     sh.rows.forEach((r, ri) => {
-      const R = off + ri + 1, isHead = ri === 0, isTot = bold.has(ri);
+      const R = off + ri + 1, isHead = ri === 0, isTot = bold.has(ri), isMute = muted.has(ri);
+      const ms = st => isMute && MUTE[st] ? MUTE[st] : st;
       let maxLines = 1;
       const cells = [];
       for(let ci=0; ci<ncol; ci++){
@@ -2355,10 +2362,10 @@ function downloadXLSX(fileName, sheets){
           continue;
         }
         if(typeof v==="number" && isFinite(v)){
-          cells.push(`<c r="${ref}" s="${isTot?3:(center.has(ci)?10:2)}"><v>${v}</v></c>`);
+          cells.push(`<c r="${ref}" s="${isTot?3:ms(center.has(ci)?10:2)}"><v>${v}</v></c>`);
           continue;
         }
-        const st = isTot ? (wrap.has(ci) ? 11 : 6) : (center.has(ci) ? 5 : (wrap.has(ci) ? 4 : 9));
+        const st = isTot ? (wrap.has(ci) ? 11 : 6) : ms(center.has(ci) ? 5 : (wrap.has(ci) ? 4 : 9));
         if(has && wrap.has(ci)) maxLines = Math.max(maxLines, linesOf(v, widths[ci]));
         cells.push(has ? `<c r="${ref}" t="inlineStr" s="${st}"><is><t xml:space="preserve">${xesc(v)}</t></is></c>` : `<c r="${ref}" s="${st}"/>`);
       }
@@ -2395,21 +2402,23 @@ function downloadXLSX(fileName, sheets){
       + `<Relationship Id="rId${sheets.length+1}" Type="${NS}/officeDocument/2006/relationships/styles" Target="styles.xml"/></Relationships>`},
     {name:"xl/styles.xml", text:`<?xml version="1.0" encoding="UTF-8" standalone="yes"?><styleSheet xmlns="${NS}/spreadsheetml/2006/main">`
       + `<numFmts count="1"><numFmt numFmtId="164" formatCode="#,##0"/></numFmts>`
-      + `<fonts count="5">`
+      + `<fonts count="6">`
       +   `<font><sz val="10.5"/><name val="맑은 고딕"/></font>`
       +   `<font><b/><sz val="10.5"/><name val="맑은 고딕"/></font>`
       +   `<font><b/><sz val="16"/><color rgb="FF1A4B93"/><name val="맑은 고딕"/></font>`
       +   `<font><sz val="9.5"/><color rgb="FF6B7386"/><name val="맑은 고딕"/></font>`
       +   `<font><b/><sz val="10.5"/><color rgb="FF1A4B93"/><name val="맑은 고딕"/></font>`
+      +   `<font><sz val="10.5"/><color rgb="FF8A8F9C"/><name val="맑은 고딕"/></font>`
       + `</fonts>`
-      + `<fills count="4"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>`
+      + `<fills count="5"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill>`
       +   `<fill><patternFill patternType="solid"><fgColor rgb="FFDCE6F5"/><bgColor indexed="64"/></patternFill></fill>`
-      +   `<fill><patternFill patternType="solid"><fgColor rgb="FFF2F4F8"/><bgColor indexed="64"/></patternFill></fill></fills>`
+      +   `<fill><patternFill patternType="solid"><fgColor rgb="FFF2F4F8"/><bgColor indexed="64"/></patternFill></fill>`
+      +   `<fill><patternFill patternType="solid"><fgColor rgb="FFE9E9E9"/><bgColor indexed="64"/></patternFill></fill></fills>`
       + `<borders count="3"><border><left/><right/><top/><bottom/><diagonal/></border>`
       +   `<border><left style="thin"><color rgb="FFB8C2D6"/></left><right style="thin"><color rgb="FFB8C2D6"/></right><top style="thin"><color rgb="FFB8C2D6"/></top><bottom style="thin"><color rgb="FFB8C2D6"/></bottom><diagonal/></border>`
       +   `<border><left style="thin"><color rgb="FFB8C2D6"/></left><right style="thin"><color rgb="FFB8C2D6"/></right><top style="thin"><color rgb="FF1A4B93"/></top><bottom style="medium"><color rgb="FF1A4B93"/></bottom><diagonal/></border></borders>`
       + `<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>`
-      + `<cellXfs count="12">`
+      + `<cellXfs count="17">`
       +   `<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>`                                                                                                   // 0 기본
       +   `<xf numFmtId="0" fontId="4" fillId="2" borderId="2" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>` // 1 머리글
       +   `<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>`               // 2 숫자
@@ -2422,6 +2431,12 @@ function downloadXLSX(fileName, sheets){
       +   `<xf numFmtId="0" fontId="0" fillId="0" borderId="1" xfId="0" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>`                                    // 9 짧은 글
       +   `<xf numFmtId="164" fontId="0" fillId="0" borderId="1" xfId="0" applyNumberFormat="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>`          // 10 가운데 숫자
       +   `<xf numFmtId="0" fontId="1" fillId="3" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>` // 11 합계 긴 글
+      // 12~16: 위 2·4·5·9·10번을 회색(보류·취소)으로
+      +   `<xf numFmtId="164" fontId="5" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="right" vertical="center"/></xf>`
+      +   `<xf numFmtId="0" fontId="5" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center" wrapText="1"/></xf>`
+      +   `<xf numFmtId="0" fontId="5" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center" wrapText="1"/></xf>`
+      +   `<xf numFmtId="0" fontId="5" fillId="4" borderId="1" xfId="0" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="left" vertical="center"/></xf>`
+      +   `<xf numFmtId="164" fontId="5" fillId="4" borderId="1" xfId="0" applyNumberFormat="1" applyFont="1" applyFill="1" applyBorder="1" applyAlignment="1"><alignment horizontal="center" vertical="center"/></xf>`
       + `</cellXfs>`
       + `<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`},
     ...sheets.map((s,i)=>({name:`xl/worksheets/sheet${i+1}.xml`, text:sheetTexts[i]}))
