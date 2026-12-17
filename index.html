@@ -141,7 +141,8 @@ th{color:var(--muted);font-weight:700;font-size:12.5px;background:#f4f6fb;border
 tbody tr:hover td{background:#f7f9fd}
 td.num,th.num{text-align:center;font-variant-numeric:tabular-nums}
 td.wrap{white-space:normal;min-width:150px}
-td.memo{min-width:260px;max-width:420px;font-size:12.5px;color:#3c4458}
+td.memo{min-width:200px;max-width:340px;font-size:12.5px;color:#3c4458}
+td.tw{white-space:normal;word-break:keep-all}
 td.meta{color:var(--muted);font-size:12px}
 tr.cancel td{color:#9aa1b2}
 tr.cancel td.strike{text-decoration:line-through}
@@ -2168,7 +2169,7 @@ function viewPlan(){
         el("td",null, recMoveBtns("plan_programs", pAll, plist, p)),
         el("td",null, chip(p.status||"검토중")),
         el("td",{class:"wrap",style:"min-width:120px"}, el("b",null,p.name||""), p.category?el("div",{class:"mini"},p.category):null),
-        el("td",null, p.institution || el("span",{class:"mini"},"미정")),
+        el("td",{class:"tw",style:"min-width:90px;max-width:150px"}, p.institution || el("span",{class:"mini"},"미정")),
         el("td",{class:"num"}, p.capacity!=null ? fmt(p.capacity)+"명" : ""),
         el("td",{class:"num"}, fmt(perCost(p))),
         el("td",{class:"num"}, perHead(p)!=null ? fmt(perHead(p)) : ""),
@@ -2180,7 +2181,7 @@ function viewPlan(){
           el("div",{class:"pcell"}, p.place_status==="섭외 필요"
             ? (p.venue ? el("span",{class:"vtag",title:"대관 후보"},p.venue) : el("span",{class:"mini"},"후보 없음"))
             : (p.place || el("span",{class:"mini"},"장소 미입력")))),
-        el("td",{class:"mini txt",style:"min-width:220px;max-width:340px"}, itemsText(p)),
+        el("td",{class:"mini txt",style:"min-width:170px;max-width:260px"}, itemsText(p)),
         el("td",{class:"wrap memo"}, p.memo ? el("div",{style:"white-space:pre-line"},p.memo) : el("span",{class:"mini"},"-")),
         el("td",null, el("button",{class:"btn sm",onclick:()=>editProgram(p)},"수정")))) :
         el("tr",null, el("td",{colspan:13,class:"empty"},"기획 중인 프로그램이 없습니다."))),
