@@ -299,7 +299,8 @@ input.numin{text-align:right;font-variant-numeric:tabular-nums}
 .itbl th{background:none;padding:2px 4px;font-size:12px;border:none;text-align:left}
 .itbl td{padding:3px 4px;border:none}
 .itbl input{width:100%;padding:5px 7px}
-.itbl th:nth-child(1){width:32%}.itbl th:nth-child(2){width:20%}.itbl th:nth-child(3){width:11%}.itbl th:nth-child(4){width:12%}.itbl th:nth-child(5){width:18%}.itbl th:nth-child(6){width:7%}
+.itbl th:nth-child(1){width:26%}.itbl th:nth-child(2){width:12%}.itbl th:nth-child(3){width:18%}.itbl th:nth-child(4){width:9%}.itbl th:nth-child(5){width:11%}.itbl th:nth-child(6){width:17%}.itbl th:nth-child(7){width:7%}
+.itbl select{width:100%;padding:5px 4px}
 .itbl td.num{font-variant-numeric:tabular-nums;color:var(--text)}
 .isum{font-size:13px;color:var(--text);font-weight:600;text-align:right}
 .fhelp{font-size:12px;color:var(--muted);margin-top:-6px}
@@ -399,9 +400,9 @@ input.numin{text-align:right;font-variant-numeric:tabular-nums}
   .itbl tbody tr{display:grid;grid-template-columns:1fr 1fr 1fr;gap:4px;padding:6px 0;border-bottom:1px dashed var(--line)}
   .itbl td{padding:0}
   .itbl td:nth-child(1){grid-column:1/-1}
-  .itbl td:nth-child(5){grid-column:1/3;align-self:center;text-align:left}
-  .itbl td:nth-child(5)::before{content:"금액 ";color:var(--muted);font-size:12px}
-  .itbl td:nth-child(6){text-align:right}
+  .itbl td:nth-child(6){grid-column:1/3;align-self:center;text-align:left}
+  .itbl td:nth-child(6)::before{content:"금액 ";color:var(--muted);font-size:12px}
+  .itbl td:nth-child(7){text-align:right}
   .multi{grid-template-columns:1fr}
   .sgrid{grid-template-columns:1fr}
   .dl{grid-template-columns:1fr;gap:2px}
@@ -1142,24 +1143,29 @@ function openForm(title, fields, init, onSave, onDelete){
       const sumLine = el("div",{class:"isum"});
       inp = el("div",{class:"items"},
         el("table",{class:"itbl"},
-          el("thead",null, el("tr",null, ["항목","단가(원)","수량","단위","금액(원)",""].map(h=>el("th",null,h)))), body),
+          el("thead",null, el("tr",null, ["항목","기준","단가(원)","수량","단위","금액(원)",""].map(h=>el("th",null,h)))), body),
         el("div",{style:"display:flex;gap:8px;align-items:center;margin-top:6px;flex-wrap:wrap"},
           el("button",{type:"button",class:"btn sm",onclick:()=>addRow()},"+ 항목 추가"), el("div",{class:"spacer"}), sumLine));
-      const recalc = () => { [...body.children].forEach(tr=>{ const i=tr._get(); tr._amt.textContent = fmt((i.price||0)*(i.qty||0)); }); inp.dispatchEvent(new Event("input",{bubbles:true})); };
+      const showAmt = tr => { const i = tr._get(); tr._amt.textContent = (isLump(i) ? "총 " : "") + fmt((i.price||0)*(i.qty||0)); };
+      const recalc = () => { [...body.children].forEach(showAmt); inp.dispatchEvent(new Event("input",{bubbles:true})); };
       function addRow(it){
         it = it || {};
         const name = el("input",{placeholder:"예: 강사비"}); name.value = it.name||"";
         const price = numInput({placeholder:"단가(원)"}); price.setNum(it.price);
         const qty = numInput({placeholder:"수량"}, true); qty.setNum(it.qty);
         const unit = el("input",{placeholder:"명·식·회"}); unit.value = it.unit||"";
+        const basis = el("select",{title:"1회당: 매회 드는 비용 / 총액: 전체 금액(계획 횟수로 나눠 계산)"},
+          el("option",{value:"per"},"1회당"), el("option",{value:"total"},"총액"));
+        basis.value = it.basis==="total" ? "total" : "per";
+        basis.addEventListener("change", recalc);
         const amt = el("td",{class:"num"});
-        const tr = el("tr",null, el("td",null,name), el("td",null,price), el("td",null,qty), el("td",null,unit), amt,
+        const tr = el("tr",null, el("td",null,name), el("td",null,basis), el("td",null,price), el("td",null,qty), el("td",null,unit), amt,
           el("td",null, el("button",{type:"button",class:"btn sm danger",title:"이 줄 삭제",onclick:()=>{ tr.remove(); recalc(); }},"×")));
-        tr._get = () => ({name:name.value.trim(), price:numOf(price.value), qty:numOf(qty.value), unit:unit.value.trim()});
+        tr._get = () => ({name:name.value.trim(), price:numOf(price.value), qty:numOf(qty.value), unit:unit.value.trim(), ...(basis.value==="total" ? {basis:"total"} : {})});
         tr._amt = amt;
         body.append(tr); recalc();
       }
-      body.addEventListener("input", ()=>[...body.children].forEach(tr=>{ const i=tr._get(); tr._amt.textContent = fmt((i.price||0)*(i.qty||0)); }));
+      body.addEventListener("input", ()=>[...body.children].forEach(showAmt));
       inp._items = () => [...body.children].map(tr=>tr._get()).filter(i=>i.name || i.price || i.qty);
       inp._sumLine = sumLine;
       (Array.isArray(v) && v.length ? v : [{},{},{}]).forEach(addRow);
@@ -2102,10 +2108,16 @@ function downloadContacts(){
 
 /* ---------- 기획 ---------- */
 const itemsOf = p => Array.isArray(p.cost_items) ? p.cost_items : [];
-const perCost = p => itemsOf(p).reduce((a,i)=>a+(+i.price||0)*(+i.qty||0),0);
-const totalCost = p => perCost(p) * (+p.sessions||0);
+// 산출내역 항목의 기준: "1회당"(매회 드는 비용) 또는 "총액"(전체 금액만 정해진 비용, 예: 재료비 총 100만원)
+const isLump = i => i && i.basis==="total";
+const amtOf = i => (+i.price||0)*(+i.qty||0);
+const perFixed = p => itemsOf(p).filter(i=>!isLump(i)).reduce((a,i)=>a+amtOf(i),0);   // 1회당 항목 합
+const lumpSum = p => itemsOf(p).filter(isLump).reduce((a,i)=>a+amtOf(i),0);             // 총액 항목 합
+const totalCost = p => perFixed(p) * (+p.sessions||0) + lumpSum(p);
+// 1회당 비용 = 1회당 항목 + 총액 항목 ÷ 계획 횟수 (원 단위 반올림)
+const perCost = p => (+p.sessions) ? Math.round(perFixed(p) + lumpSum(p)/(+p.sessions)) : perFixed(p);
 const perHead = p => (+p.capacity) ? Math.round(perCost(p)/(+p.capacity)) : null;
-const itemsText = p => itemsOf(p).map(i=>`${i.name||"(항목)"} ${fmt(i.price)}원×${i.qty??0}${i.unit||""}`).join(" + ");
+const itemsText = p => itemsOf(p).map(i=>`${i.name||"(항목)"} ${fmt(i.price)}원×${i.qty??0}${i.unit||""}${isLump(i)?"(총액)":""}`).join(" + ");
 
 function programFields(){
   return [
@@ -2117,12 +2129,14 @@ function programFields(){
     {k:"sessions",label:"계획 운영 횟수(회)",type:"number"},
     {k:"months",label:"운영 가능 월",type:"months",full:true,
       help:"운영할 수 있는 달을 누르세요(여러 개 가능). 1년 내내 가능하면 '상시'. 기획 탭 맨 아래 달력에 표시됩니다."},
-    {k:"cost_items",label:"1회당 산출내역",type:"items",full:true,
+    {k:"cost_items",label:"산출내역 (항목마다 1회당 / 총액 선택)",type:"items",full:true,
+      help:"강사비처럼 매회 드는 비용은 '1회당', 재료비처럼 전체 금액만 정해진 비용은 '총액'을 고르세요. 총액은 계획 운영 횟수로 나눠 1회당 비용에 더해집니다.",
       onInput:inp=>{
-        const items = inp.cost_items._items();
-        const per = items.reduce((a,i)=>a+(i.price||0)*(i.qty||0),0);
-        const cap = numOf(inp.capacity.value)||0, ses = numOf(inp.sessions.value)||0;
-        inp.cost_items._sumLine.textContent = `1회당 ${won(per)}` + (cap?` · 1인당 ${won(Math.round(per/cap))}`:"") + (ses?` · 총 ${won(per*ses)} (${ses}회)`:"");
+        const p = {cost_items: inp.cost_items._items(), sessions: numOf(inp.sessions.value)||0, capacity: numOf(inp.capacity.value)||0};
+        const per = perCost(p), lump = lumpSum(p), ses = p.sessions, cap = p.capacity;
+        inp.cost_items._sumLine.textContent = `1회당 ${won(per)}` + (cap?` · 1인당 ${won(Math.round(per/cap))}`:"")
+          + (ses?` · 총 ${won(totalCost(p))} (${ses}회)`:"")
+          + (lump ? (ses ? ` · 총액 항목 ${won(lump)} 포함` : ` · 총액 항목 ${won(lump)}은 계획 횟수를 넣으면 1회당으로 나눠 계산`) : "");
       }},
     {k:"place_status",label:"장소",type:"select",options:PLACE_STATUS,def:"확정",req:true},
     {k:"place",label:"장소명(확정된 경우)",ph:"예: ○○센터 2층 교육실"},
@@ -2190,7 +2204,7 @@ function viewPlan(){
       el("button",{class:"btn",onclick:exportPlan},"엑셀로 내려받기"),
       el("button",{class:"btn pri",onclick:()=>editProgram(null)},"+ 프로그램 추가")),
     el("div",{class:"tbl-wrap"}, el("table",null,
-      el("thead",null, el("tr",null, ["순서","상태","프로그램","운영기관","1회 정원","1회당 비용","1인당","계획 횟수","총비용","장소","1회당 산출내역","비고",""]
+      el("thead",null, el("tr",null, ["순서","상태","프로그램","운영기관","1회 정원","1회당 비용","1인당","계획 횟수","총비용","장소","산출내역","비고",""]
         .map((h,i)=>el("th",{class:[4,5,6,7,8].includes(i)?"num":null},h)))),
       el("tbody",null, plist.length ? plist.map(p=>el("tr",{class:p.status==="보류"?"cancel":null},
         el("td",null, recMoveBtns("plan_programs", pAll, plist, p)),
@@ -2289,7 +2303,7 @@ function monthCalendarCard(plans){
 function exportPlan(){
   const ps = orderedPlans();
   const live = ps.filter(p=>p.status!=="보류");
-  const s1 = [["연번","상태","프로그램","분야","운영기관","1회 정원(명)","1회당 비용(원)","1인당 비용(원)","계획 횟수(회)","총비용(원)","장소","장소명·대관 후보","1회당 산출내역","비고","운영 가능 월"]]
+  const s1 = [["연번","상태","프로그램","분야","운영기관","1회 정원(명)","1회당 비용(원)","1인당 비용(원)","계획 횟수(회)","총비용(원)","장소","장소명·대관 후보","산출내역","비고","운영 가능 월"]]
     .concat(ps.map((p,i)=>[i+1,p.status,p.name,p.category,p.institution,num(p.capacity),perCost(p),perHead(p),num(p.sessions),totalCost(p),p.place_status,p.place_status==="섭외 필요"?(p.venue||""):(p.place||""),itemsText(p).replace(/ \+ /g,"\n"),p.memo,monthsText(p.months)]));
   const tot = live.reduce((a,p)=>a+totalCost(p),0);
   const n = s1.length;
@@ -2297,10 +2311,13 @@ function exportPlan(){
   s1.push([null,null,null,null,null,null,`합계 (보류 제외 ${live.length}개)`,null,live.reduce((a,p)=>a+(+p.sessions||0),0),tot]);
   s1.push([null,null,null,null,null,null,"프로그램 배정액",null,null,PROGRAM_BUDGET,PROGRAM_BUDGET_NOTE]);
   s1.push([null,null,null,null,null,null,tot>PROGRAM_BUDGET?"배정액 초과":"배정액 잔액",null,null,Math.abs(tot-PROGRAM_BUDGET)]);
-  const s2 = [["프로그램","항목","단가(원)","수량","단위","금액(원)"]];
-  const mute2 = [];
-  ps.forEach(p=>{ itemsOf(p).forEach(i=>{ if(p.status==="보류") mute2.push(s2.length); s2.push([p.name,i.name,num(i.price),num(i.qty),i.unit,(+i.price||0)*(+i.qty||0)]); }); s2.push([p.name+" 1회 소계",null,null,null,null,perCost(p)]); });
-  const bold2 = s2.map((r,i)=>String(r[0]).endsWith(" 1회 소계")?i:-1).filter(i=>i>0);
+  const s2 = [["프로그램","항목","기준","단가(원)","수량","단위","금액(원)"]];
+  const mute2 = [], bold2 = [];
+  ps.forEach(p=>{
+    itemsOf(p).forEach(i=>{ if(p.status==="보류") mute2.push(s2.length); s2.push([p.name,i.name,isLump(i)?"총액":"1회당",num(i.price),num(i.qty),i.unit,amtOf(i)]); });
+    bold2.push(s2.length); s2.push([`${p.name} 1회당 비용` + (lumpSum(p) && (+p.sessions) ? ` (총액 항목 ÷ ${p.sessions}회 포함)` : ""),null,null,null,null,null,perCost(p)]);
+    bold2.push(s2.length); s2.push([`${p.name} 총비용 (${+p.sessions||0}회)`,null,null,null,null,null,totalCost(p)]);
+  });
   const s3 = venueRows(S.venues);
   downloadXLSX("문화소풍_기획_"+todayStr()+".xlsx", [
     {name:"프로그램별 기획", title:"아이모두 문화소풍 프로그램별 기획", rows:s1,
@@ -2308,7 +2325,8 @@ function exportPlan(){
       wrap:[2,4,11,12,13], center:[0,1,3,5,8,10,14],
       muted: ps.map((p,i)=>p.status==="보류"?i+1:-1).filter(i=>i>0), note:"회색 줄 = 보류 (합계에서 제외)",
       bold:[n,n+1,n+2], merges:[[n,0,5],[n,6,7],[n+1,0,5],[n+1,6,7],[n+1,10,14],[n+2,0,5],[n+2,6,7],[n+2,10,14]]},
-    {name:"산출내역", title:"아이모두 문화소풍 프로그램별 1회당 산출내역", rows:s2, widths:[24,20,13,8,8,14], bold:bold2, center:[3,4], muted:mute2, note:mute2.length?"회색 줄 = 보류 프로그램":""},
+    {name:"산출내역", title:"아이모두 문화소풍 프로그램별 산출내역", rows:s2, widths:[24,22,8,13,8,8,15], bold:bold2, center:[2,4,5], muted:mute2,
+      merges: bold2.map(r=>[r,0,5]), note:mute2.length?"회색 줄 = 보류 프로그램":""},
     {name:"대관 장소 후보", rows:s3, widths:VENUE_WIDTHS, ...venueMuted(S.venues)}
   ]);
 }
