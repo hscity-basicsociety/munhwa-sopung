@@ -1808,11 +1808,15 @@ function viewSchedule(){
   ];
   const search = el("input",{type:"search",placeholder:"검색 (어린이집, 프로그램 등)",style:"width:220px"});
   search.value = f.q;
-  // 한글 조합 중에는 다시 그리지 않음 (조합이 끝나면 검색)
-  const go = () => { f.q = search.value; clearTimeout(search._t); search._t=setTimeout(()=>{ render(); const s=document.querySelector("input[type=search]"); if(s){s.focus(); s.setSelectionRange(s.value.length,s.value.length);} },300); };
-  search.addEventListener("compositionstart", ()=>{ search._comp = true; clearTimeout(search._t); });
-  search.addEventListener("compositionend", ()=>{ search._comp = false; go(); });
-  search.addEventListener("input", e=>{ if(search._comp || e.isComposing) return; go(); });
+  // 검색창은 그대로 두고 아래 목록·달력(#schBody)만 바꿔 그림 → 한글 조합이 끊기지 않음
+  search.addEventListener("input", ()=>{
+    f.q = search.value; clearTimeout(search._t);
+    search._t = setTimeout(()=>{
+      const old = document.getElementById("schBody"); if(!old) return;
+      const nb = el("div",{id:"schBody"}, S.view==="list" ? scheduleList() : scheduleCal());
+      labelTables(nb); old.replaceWith(nb);
+    }, 200);
+  });
   const tb = el("div",{class:"toolbar"},
     el("div",{class:"seg"},
       el("button",{class:S.view==="list"?"on":null,onclick:()=>{S.view="list";render();}},"목록"),
@@ -1823,7 +1827,7 @@ function viewSchedule(){
     el("button",{class:"btn pri",onclick:()=>editSchedule(null)},"+ 일정 추가"));
   // 선택값 유지
   tb.querySelectorAll("select").forEach((s,i)=>{ const keys=(S.view==="list"?["month"]:[]).concat(["region","prog","status"]); s.value=f[keys[i]]||""; });
-  return el("div",null, tb, S.view==="list" ? scheduleList() : scheduleCal());
+  return el("div",null, tb, el("div",{id:"schBody"}, S.view==="list" ? scheduleList() : scheduleCal()));
 }
 function scheduleList(){
   const list = filteredSchedules();
@@ -2173,12 +2177,18 @@ function viewContacts(){
   const hit = (...v) => !q || v.some(t=>norm(t).includes(q));
   const showDc = scope !== "place", showPl = scope !== "daycare";
   const search = el("input",{type:"search",placeholder:"어린이집·가정, 프로그램, 장소, 담당자, 전화번호로 검색",value:S.ctQ||""});
-  // 한글은 글자를 조합하는 중(ㄴ→나→남)에 화면을 다시 그리면 자모가 흩어지므로, 조합이 끝난 뒤에만 다시 그림
-  const runSearch = () => { S.ctQ = search.value; const pos = search.selectionStart; render(); const n = document.querySelector("#ctSearch input"); if(n){ n.focus(); try{ n.setSelectionRange(pos,pos); }catch(e){} } };
-  let composing = false;
-  search.addEventListener("compositionstart", ()=>{ composing = true; });
-  search.addEventListener("compositionend", ()=>{ composing = false; runSearch(); });
-  search.addEventListener("input", e=>{ if(composing || e.isComposing) return; runSearch(); });
+  // 한글은 글자를 조합하는 중(ㄴ→나→남)에 검색창을 새로 만들면 자모가 흩어지므로,
+  // 검색창은 그대로 두고 아래 결과 부분(#ctBar, #ctGrid)만 바꿔 그림
+  const clrBtn = el("button",{class:"clr",title:"검색어 지우기",style:S.ctQ?null:"display:none",onclick:()=>{ S.ctQ=""; render(); }},"×");
+  const resetBtn = el("button",{class:"btn sm",style:(S.ctQ||"").trim() || scope!=="all" || rg ? null : "display:none",onclick:()=>{ S.ctQ=""; S.ctScope="all"; S.ctRegion=""; render(); }},"초기화");
+  const liveSearch = () => {
+    S.ctQ = search.value;
+    const fresh = viewContacts();
+    ["ctBar","ctGrid"].forEach(id=>{ const o = document.getElementById(id), n = fresh.querySelector("#"+id); if(o && n){ labelTables(n); o.replaceWith(n); } });
+    const f2 = !!(S.ctQ.trim() || (S.ctScope||"all")!=="all" || S.ctRegion);
+    clrBtn.style.display = S.ctQ ? "" : "none"; resetBtn.style.display = f2 ? "" : "none";
+  };
+  search.addEventListener("input", liveSearch);
   search.addEventListener("keydown", e=>{ if(e.key==="Escape" && search.value){ e.preventDefault(); S.ctQ = ""; render(); } });
   const scopeSel = el("select",{onchange:e=>{ S.ctScope = e.target.value; render(); }},
     [["all","전체"],["daycare","어린이집·가정만"],["place","프로그램·장소만"]].map(([v,t])=>el("option",{value:v,selected:v===scope?"":null},t)));
@@ -2228,10 +2238,10 @@ function viewContacts(){
     el("div",{class:"card"},
       el("div",{class:"ctsearch"},
         el("span",{id:"ctSearch",class:"ctq"}, el("span",{class:"ico"},"🔍"), search,
-          S.ctQ ? el("button",{class:"clr",title:"검색어 지우기",onclick:()=>{ S.ctQ=""; render(); }},"×") : null),
+          clrBtn),
         scopeSel, regionSel,
-        filtering ? el("button",{class:"btn sm",onclick:()=>{ S.ctQ=""; S.ctScope="all"; S.ctRegion=""; render(); }},"초기화") : null),
-      el("div",{class:"ctbar",style:"margin-top:8px"},
+        resetBtn),
+      el("div",{class:"ctbar",id:"ctBar",style:"margin-top:8px"},
         filtering
           ? el("span",{class:"ctres"}, "검색 결과: ", showDc ? `어린이집·가정 ${dcFound}곳` : null, showDc && showPl ? ", " : null, showPl ? `프로그램 ${pgFound}개 · 장소 ${plFound}곳` : null)
           : el("span",{class:"mini"}, `전화번호 입력: 어린이집·가정 ${dcHas}/${dcs.length}곳, 프로그램 담당자 ${pgHas}/${progs.length}개, 장소 담당자 ${plHas}/${places.length}곳`),
@@ -2239,7 +2249,7 @@ function viewContacts(){
         el("button",{class:"btn",onclick:downloadContacts},"⤓ 엑셀 내려받기")),
       el("div",{class:"mini",style:"margin-top:8px"},
         "개인정보입니다. 문화소풍 운영·비상 연락 목적으로만 쓰고, 사업 종료 후 1년 이내에 지워 주세요. 새 어린이집·장소 추가와 순서 변경은 [목록 관리]에서 합니다.")),
-    el("div",{class: showDc && showPl ? "grid2" : null},
+    el("div",{class: showDc && showPl ? "grid2" : null, id:"ctGrid"},
       showDc ? el("div",{class:"card"},
         el("h3",null,"권역별 어린이집·가정보육", el("span",{class:"sub"}, filtering ? `${dcFound} / ${dcs.length}곳` : dcs.length+"곳")),
         regionCards.length ? regionCards : el("div",{class:"empty"}, filtering ? "찾는 어린이집·가정이 없습니다." : "[목록 관리]에서 어린이집·가정을 먼저 추가하세요.")) : null,
