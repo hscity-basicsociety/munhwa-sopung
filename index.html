@@ -132,6 +132,13 @@ td>.mv{justify-content:center}
 .travel .tnote{grid-column:1/-1;font-size:12px;color:var(--muted)}
 .travel .tnote:empty{display:none}
 .tmin{color:var(--muted);font-size:11.5px}
+.rgstats{display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:8px;margin:0 0 12px}
+.rgs{border:1px solid var(--line);border-top:3px solid #999;border-radius:8px;padding:8px 10px;background:#fbfcfe}
+.rgs-h{display:flex;align-items:center;justify-content:space-between;gap:6px}
+.rgs-n{font-size:12.5px;color:var(--muted);font-weight:600}
+.rgs-k{margin-top:4px;font-size:12.5px;color:var(--muted)}
+.rgs-k b{font-size:20px;color:var(--navy);margin-right:2px}
+.rgs-s{font-size:12px;color:var(--muted);margin-top:1px}
 .btn.addwide{width:100%;margin-top:10px;padding:9px;border-style:dashed;color:var(--navy);font-weight:600;background:#f7f9fd}
 .plines{display:flex;flex-direction:column;gap:2px;align-items:center}
 .plines .pl{display:flex;gap:6px;align-items:center;white-space:nowrap}
@@ -2038,6 +2045,20 @@ function exportExpenses(){
 }
 
 /* ---------- 목록 관리 ---------- */
+// 목록 관리: 권역별 곳 수·아동 수 요약 (권역마다 작은 칸 하나)
+function regionStats(items){
+  const groups = REGIONS.map(r=>({r, list:items.filter(o=>o.region===r)}));
+  const etc = items.filter(o=>!REGIONS.includes(o.region));
+  if(etc.length) groups.push({r:null, list:etc});
+  return el("div",{class:"rgstats"}, groups.map(g=>{
+    const dcN = g.list.filter(o=>dtypeOf(o)==="어린이집").length, hmN = g.list.length - dcN;
+    const kids = g.list.reduce((a,o)=>a+(+o.children||0),0), miss = g.list.filter(o=>o.children==null || o.children==="").length;
+    return el("div",{class:"rgs", style:`border-top-color:${g.r ? (REGION_COLOR[g.r]||"#999") : "#999"}`},
+      el("div",{class:"rgs-h"}, g.r ? regionTag(g.r) : el("b",null,"권역 미지정"), el("span",{class:"rgs-n"}, g.list.length+"곳")),
+      el("div",{class:"rgs-k"}, el("b",null, fmt(kids)), "명"),
+      el("div",{class:"rgs-s"}, `어린이집 ${dcN} · 가정 ${hmN}`, miss ? el("span",{style:"color:var(--warn)"},` · 미입력 ${miss}`) : null));
+  }));
+}
 function viewSettings(){
   // fields: 이 목록에서 함께 입력하는 칸들
   const card = (kind, title, help, fields, extraOf, editExtra) => {
@@ -2078,6 +2099,7 @@ function viewSettings(){
         })() : items.length+"개"),
         editExtra ? [el("div",{class:"spacer"}), el("button",{class:"btn sm pri",onclick:addByForm},"+ 추가")] : null),
       el("div",{style:"color:var(--muted);font-size:12.5px;margin:-6px 0 8px"},help),
+      kind==="daycare" && items.length ? regionStats(items) : null,
       el("ul",{class:"olist"}, items.length ? items.map(o=>el("li",null,
         moveBtns(o, items),
         kind==="daycare" ? regionTag(o.region) : null,
