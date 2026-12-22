@@ -2070,7 +2070,12 @@ function viewSettings(){
       return saveRow("options", {region:null, places:null, children:null, phone:null, sort:nextSort(kind), ...row, ...extraVals(vals)});
     });
     return el("div",{class:"card"},
-      el("h3",null,title, el("span",{class:"sub"},items.length+"개"),
+      el("h3",null,title, el("span",{class:"sub"}, kind==="daycare" ? (()=>{
+          // 어린이집·가정: 곳 수 + 아동 수 합계
+          const dcN = items.filter(o=>dtypeOf(o)==="어린이집").length, hmN = items.length - dcN;
+          const kids = items.reduce((a,o)=>a+(+o.children||0),0), miss = items.filter(o=>o.children==null || o.children==="").length;
+          return `${items.length}곳 (어린이집 ${dcN} · 가정 ${hmN}) · 아동 총 ${fmt(kids)}명` + (miss ? ` · 아동 수 미입력 ${miss}곳` : "");
+        })() : items.length+"개"),
         editExtra ? [el("div",{class:"spacer"}), el("button",{class:"btn sm pri",onclick:addByForm},"+ 추가")] : null),
       el("div",{style:"color:var(--muted);font-size:12.5px;margin:-6px 0 8px"},help),
       el("ul",{class:"olist"}, items.length ? items.map(o=>el("li",null,
