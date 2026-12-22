@@ -12,6 +12,7 @@
   [창고 구조] 표 이름(칸 이름) — 모든 표에 id, updated_by, updated_at, created_at 있음
   - schedules    일정: date, start_time, end_time, program, place,
                  daycares(text[] 참여 어린이집·가정), canceled_daycares(text[] 참여 취소),
+                 travel(jsonb {"어린이집명": 이동 시간(분)})  ※ 2026. 12. 22. 추가
                  regions(text[] 권역, 자동), children(아동 수), status(예정/완료/취소), memo
   - budget_plan  예산 편성: category(비목, 중복 불가), amount(편성액), sort(순서)
   - expenses     지출 내역: date, category, description, amount, status(예정/지출완료), memo
@@ -117,6 +118,17 @@ td.txt,td.memo{text-align:left}
 td .acts{justify-content:center}
 td>.mv{justify-content:center}
 .pcell{margin-top:4px;line-height:1.35}
+.travel{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px 10px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#f9fafd}
+.travel .trow{display:flex;align-items:center;gap:6px;min-width:0}
+.travel .tn{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px}
+.travel input{width:64px;flex:0 0 64px;text-align:right;padding:4px 6px}
+.travel .tu{font-size:12px;color:var(--muted)}
+.travel .trow.sug input{color:#8a8f9c;background:#f1f5fd}
+.travel .trow.cx .tn{text-decoration:line-through;color:var(--muted)}
+.travel .tnote{grid-column:1/-1;font-size:12px;color:var(--muted)}
+.travel .tnote:empty{display:none}
+.tmin{color:var(--muted);font-size:11.5px}
+.tchip{font-size:11.5px;color:var(--navy);background:var(--pri-l);border-radius:999px;padding:1px 8px;white-space:nowrap}
 .mpick{display:flex;flex-direction:column;gap:6px}
 .mpick .mrow{display:flex;gap:6px;align-items:center}
 .mpick .mgrid{display:grid;grid-template-columns:repeat(6,1fr);gap:6px}
@@ -688,6 +700,8 @@ function demoData(){
   ex6.canceled_daycares = ["어린이집 I"];
   ex6.children = kidsOf(ex6.daycares.filter(n=>n!=="어린이집 I"));
   ex6.memo = "어린이집 I: 원 행사 일정으로 참여 취소";
+  // 예시: 끝난 일정에는 어린이집별 이동 시간을 적어 둠 (같은 장소에 다시 가면 자동으로 채워지는 모습 확인용)
+  schedules.forEach((x,k)=>{ if(x.status==="완료") x.travel = Object.fromEntries(x.daycares.map((n,j)=>[n, 8 + ((n.charCodeAt(n.length-1)*7 + x.place.length*3) % 45)])); });
 
   const budget_plan = [
     ["프로그램 운영비",55000000],["공연관람비",32000000],["보험료",3000000],["참여 물품비",4000000],["위원회 수당",1000000]
@@ -766,11 +780,20 @@ function dcLabel(s, max){
   return base + (c ? ` (취소 ${c}곳)` : "");
 }
 // 표에 쓰는 표시: 참여한 곳은 그대로, 취소한 곳은 사선(취소선)
+// 어린이집별 기관 이동 시간(분): schedules.travel = {"어린이집명": 54, ...}
+const travelOf = (s, n) => { const t = s && s.travel && typeof s.travel==="object" ? s.travel[n] : null; return (t===0 || +t) ? +t : null; };
+// 같은 장소에 같은 어린이집이 전에 간 기록이 있으면 그 시간을 추천 (가장 최근 기록)
+function suggestTravel(place, n, exceptId){
+  if(!place) return null;
+  const hits = S.schedules.filter(x=>x.id!==exceptId && x.place===place && travelOf(x,n)!=null).sort((a,b)=>String(b.date).localeCompare(String(a.date)));
+  return hits.length ? travelOf(hits[0], n) : null;
+}
 function dcCell(s){
   const all = dcAll(s), canc = dcCanc(s), n = all.length - canc.length;
   return [regionDots(s), (all.length>1||canc.length) ? el("b",null,`${n}곳 `) : null,
     canc.length ? el("span",{style:"color:var(--danger);font-size:12px"},`(취소 ${canc.length}) `) : null,
-    all.map((x,i)=>[i?", ":"", canc.includes(x) ? el("span",{class:"dc-x",title:"참여 취소"},x) : x])];
+    all.map((x,i)=>[i?", ":"", canc.includes(x) ? el("span",{class:"dc-x",title:"참여 취소"},x) : x,
+      travelOf(s,x)!=null && !canc.includes(x) ? el("span",{class:"tmin",title:"기관 이동 시간"},` ${travelOf(s,x)}분`) : null])];
 }
 function regionDots(s){ return rgList(s).map(r=>el("span",{class:"dot",title:r,style:"background:"+(REGION_COLOR[r]||"#999")})); }
 const categories = () => [...S.budget_plan].sort((a,b)=>(a.sort||0)-(b.sort||0)||a.id-b.id).map(b=>b.category);
@@ -1067,6 +1090,30 @@ function openForm(title, fields, init, onSave, onDelete){
         el("div",{style:"display:flex;gap:6px"}, search,
           el("button",{type:"button",class:"btn sm",onclick:e=>{ e.preventDefault(); search.value=""; filter(); search.focus(); }},"검색 지우기")),
         chips, inp);
+    }else if(f.type==="travel"){
+      // 고른 어린이집·가정마다 '이동 시간(분)' 칸. 같은 장소의 예전 기록이 있으면 자동으로 채움
+      const cur = {...(init[f.k] && typeof init[f.k]==="object" ? init[f.k] : {})};
+      inp = el("div",{class:"travel"});
+      const note = el("div",{class:"tnote"});
+      const sugSet = new Set();   // 자동으로 채운 곳 (직접 고치면 빠짐, 장소가 바뀌면 다시 계산)
+      inp._refresh = (names, canceled, place) => {
+        const rows = names.map(n=>{
+          if(sugSet.has(n)){ delete cur[n]; sugSet.delete(n); }
+          let v = n in cur ? cur[n] : null, sug = false;
+          if(!(n in cur)){ const g = suggestTravel(place, n, init.id); if(g!=null){ v = g; sug = true; cur[n] = g; sugSet.add(n); } }
+          const x = numInput({placeholder:"분"});
+          x.setNum(v); x.dataset.n = n;
+          x.addEventListener("input", ()=>{ const t = numOf(x.value); cur[n] = (t===null || t==="" || isNaN(t)) ? null : t; sugSet.delete(n); row.classList.remove("sug"); });
+          const row = el("div",{class:"trow"+(sug?" sug":"")+(canceled.includes(n)?" cx":"")},
+            regionDots({regions:[regionOf(n)].filter(Boolean)}), el("span",{class:"tn",title:n}, n), x, el("span",{class:"tu"},"분"));
+          return row;
+        });
+        inp.replaceChildren(...(rows.length ? rows : [el("div",{class:"mini"},"참여 어린이집·가정을 먼저 고르세요.")]), note);
+        note.textContent = rows.some(r=>r.classList.contains("sug")) ? "옅게 표시된 시간은 같은 장소에 갔던 예전 기록에서 자동으로 채운 값입니다. 다르면 고쳐 주세요." : "";
+      };
+      inp._travel = () => { const out = {};
+        inp.querySelectorAll("input[data-n]").forEach(x=>{ const t = numOf(x.value); if(t!=null && t!=="" && !isNaN(t)) out[x.dataset.n] = Math.round(+t); });
+        return Object.keys(out).length ? out : null; };
     }else if(f.type==="strlist"){
       // 한 줄씩 늘려 가며 적는 목록 (예: 장소 1~3곳)
       const box = el("div",{class:"slist"});
@@ -1188,7 +1235,7 @@ function openForm(title, fields, init, onSave, onDelete){
     }
     inputs[f.k] = inp;
     const head = el("span",null,f.label, f.req?el("span",{class:"req"}," *"):"", inp._count||null);
-    form.append(f.type==="multi" || f.type==="items" || f.type==="strlist" || f.type==="months"
+    form.append(f.type==="multi" || f.type==="items" || f.type==="strlist" || f.type==="months" || f.type==="travel"
       ? el("div",{class:"fld"+(f.full?" full":"")}, head, inp._wrap || inp)
       : el("label",{class:f.full?"full":null}, head, inp._wrap || inp));
     if(f.help) form.append(el("div",{class:"fhelp"+(f.full?" full":"")}, f.help));
@@ -1197,6 +1244,17 @@ function openForm(title, fields, init, onSave, onDelete){
   inputs._childNote = el("span",{style:"color:var(--warn)"});
   if(inputs.children && inputs.children.parentNode) inputs.children.parentNode.firstChild.append(inputs._childNote);
   for(const f of fields) if(f.change) inputs[f.k].addEventListener("change",()=>f.change(inputs));
+  for(const f of fields) if(f.type==="travel" && inputs.daycares){
+    const sortIdx = n => { const i = S.options.findIndex(o=>o.kind==="daycare" && o.name===n); return i < 0 ? 1e9 : i; };
+    const redo = () => inputs[f.k]._refresh(
+      [...inputs.daycares.querySelectorAll(".mi.on input")].map(c=>c.value).sort((a,b)=>sortIdx(a)-sortIdx(b)),
+      [...inputs.daycares.querySelectorAll(".mi.on.cx input")].map(c=>c.value),
+      inputs.place ? inputs.place.value : "");
+    inputs.daycares.addEventListener("change", redo);
+    if(inputs.place) inputs.place.addEventListener("change", redo);
+    if(inputs.program) inputs.program.addEventListener("change", ()=>setTimeout(redo,0));
+    redo();
+  }
   const saveBtn = el("button",{class:"btn pri",type:"submit"},"저장");
   form.addEventListener("submit", async e=>{
     e.preventDefault();
@@ -1211,6 +1269,7 @@ function openForm(title, fields, init, onSave, onDelete){
       }
       if(f.type==="items"){ vals[f.k] = inputs[f.k]._items(); continue; }
       if(f.type==="months"){ vals[f.k] = inputs[f.k]._months(); continue; }
+      if(f.type==="travel"){ vals[f.k] = inputs[f.k]._travel(); continue; }
       if(f.type==="strlist"){
         const v = inputs[f.k]._list();
         if(f.req && !v.length){ errBox.textContent = `'${f.label}'을(를) 한 개 이상 입력하세요.`; inputs[f.k].focus(); return; }
@@ -1324,6 +1383,8 @@ function scheduleFields(init){
         inp.children.title = miss ? `아동 수가 입력되지 않은 곳 ${miss}곳은 합계에서 빠졌습니다` : "";
         inp._childNote.textContent = miss ? ` · 아동 수 미입력 ${miss}곳 제외` : "";
       }},
+    {k:"travel",label:"어린이집·가정별 기관 이동 시간",type:"travel",full:true,
+      help:"출발지에서 장소(기관)까지 걸리는 시간을 분 단위로 적습니다. 같은 장소에 갔던 기록이 있으면 자동으로 채워집니다."},
     {k:"memo",label:"비고",type:"textarea",full:true}
   ];
 }
@@ -1338,6 +1399,7 @@ function showScheduleDetail(s){
     return el("div",{class:"ditem"+(x?" x":"")},
       el("span",{class:"nm"}, n),
       el("span",{class:"mini"}, `${dtypeOf(o||{name:n})}${o && o.children!=null ? " · "+o.children+"명" : ""}`),
+      travelOf(s,n)!=null ? el("span",{class:"tchip",title:"기관 이동 시간"}, `이동 ${travelOf(s,n)}분`) : null,
       o && o.phone ? telLink(o.phone) : el("span",{class:"mini",style:"color:var(--warn)"},"전화번호 미입력"),
       x ? el("span",{class:"chip",style:STATUS_STYLE["취소"]},"참여 취소") : null);
   };
@@ -1800,12 +1862,13 @@ function scheduleCal(){
 function exportSchedules(){
   const list = filteredSchedules();
   const act = list.filter(s=>s.status!=="취소");
-  const rows = [["날짜","시작","종료","프로그램","장소","참여 어린이집·가정","참여 수(곳)","참여 취소한 곳","권역","아동 수(명)","상태","비고","최종 수정자","최종 수정일시"]]
-    .concat(list.map(s=>[dt(s.date),hm(s.start_time),hm(s.end_time),s.program,s.place,dcList(s).join(", "),dcList(s).length,dcCanc(s).join(", "),rgList(s).join(", "),num(s.children),s.status,s.memo,s.updated_by,stampText(s)]));
-  rows.push([`합계 ${list.length}건 (취소 제외 프로그램 ${act.length}회)`,null,null,null,null,"어린이집·가정 참여 횟수(취소 제외)",act.reduce((a,s)=>a+dcList(s).length,0),null,null,act.reduce((a,s)=>a+(+s.children||0),0)]);
+  const tv = s => dcAll(s).filter(n=>travelOf(s,n)!=null).map(n=>`${n} ${travelOf(s,n)}분`).join("\n");
+  const rows = [["날짜","시작","종료","프로그램","장소","참여 어린이집·가정","기관 이동 시간","참여 수(곳)","참여 취소한 곳","권역","아동 수(명)","상태","비고","최종 수정자","최종 수정일시"]]
+    .concat(list.map(s=>[dt(s.date),hm(s.start_time),hm(s.end_time),s.program,s.place,dcList(s).join(", "),tv(s),dcList(s).length,dcCanc(s).join(", "),rgList(s).join(", "),num(s.children),s.status,s.memo,s.updated_by,stampText(s)]));
+  rows.push([`합계 ${list.length}건 (취소 제외 프로그램 ${act.length}회)`,null,null,null,null,"어린이집·가정 참여 횟수(취소 제외)",null,act.reduce((a,s)=>a+dcList(s).length,0),null,null,act.reduce((a,s)=>a+(+s.children||0),0)]);
   downloadXLSX("문화소풍_일정_"+todayStr()+".xlsx",
-    [{name:"일정", rows, widths:[14,7,7,20,20,40,10,24,16,11,8,24,12,20], bold:[rows.length-1],
-      center:[0,1,2,6,9,10,12], merges:[[rows.length-1,0,4]],
+    [{name:"일정", rows, widths:[14,7,7,20,20,40,22,10,24,16,11,8,24,12,20], bold:[rows.length-1],
+      center:[0,1,2,7,10,11,13], merges:[[rows.length-1,0,4],[rows.length-1,5,6]],
       muted: list.map((s,i)=>s.status==="취소"?i+1:-1).filter(i=>i>0), note:"회색 줄 = 취소 (합계에서 제외)"}]);
 }
 
@@ -2596,7 +2659,7 @@ function insuranceCard(){
 // 시트 순서와 칸 이름. 제목 칸 괄호 안 영문 = 창고(Supabase) 칸 이름 (되살릴 때 씀)
 const BACKUP_SHEETS = [
   ["schedules","일정",[["id","번호"],["date","날짜"],["start_time","시작 시간"],["end_time","종료 시간"],["program","프로그램"],["place","장소"],
-    ["daycares","참여 어린이집·가정"],["canceled_daycares","참여 취소한 곳"],["regions","권역"],["children","아동 수"],["status","상태"],["memo","비고"]]],
+    ["daycares","참여 어린이집·가정"],["canceled_daycares","참여 취소한 곳"],["regions","권역"],["children","아동 수"],["status","상태"],["memo","비고"],["travel","기관 이동 시간(분)"]]],
   ["expenses","지출 내역",[["id","번호"],["date","일자"],["category","비목"],["description","내용"],["amount","금액"],["status","상태"],["memo","비고"]]],
   ["budget_plan","예산 편성",[["id","번호"],["category","비목"],["amount","편성액"],["sort","순서"]]],
   ["options","목록 관리",[["id","번호"],["kind","종류"],["name","이름"],["dtype","어린이집·가정 구분"],["phone","전화번호"],["manager","프로그램 담당자"],["sort","순서"],["places","진행 장소"],["target","연간 계획 횟수"],["region","권역"],["children","아동 수"]]],
