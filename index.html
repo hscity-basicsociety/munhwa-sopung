@@ -263,6 +263,20 @@ button.avtag{border:none;cursor:pointer;font-family:inherit}
 .yd.on{color:#fff;font-weight:700}
 .yd.today{box-shadow:inset 0 0 0 1.5px var(--accent)}
 .ymon{min-width:34px;color:var(--navy);padding-top:2px}
+.avsep{width:1px;height:20px;background:var(--line);margin:0 2px}
+.yd.ya{display:flex;flex-direction:column;align-items:center;gap:1px;min-height:30px;padding:2px 0}
+.yd.ya.has{background:#f1f5fc}
+.ydots{display:flex;gap:2px;align-items:center;justify-content:center;flex-wrap:wrap;line-height:1}
+.ydots i{width:7px;height:7px;border-radius:50%;display:inline-block}
+.ydots b{font-size:9px;color:var(--muted);font-weight:600}
+.ylegend{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:0 0 10px}
+.ylg{display:inline-flex;align-items:center;gap:5px;border:1px solid var(--line);background:#fff;border-radius:999px;padding:2px 10px;font-size:12.5px;cursor:pointer;font-family:inherit;color:var(--text)}
+.ylg i,.yap i{width:8px;height:8px;border-radius:50%;display:inline-block}
+.yadl{display:grid;grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:4px 12px;flex:1;min-width:0}
+.yad{display:flex;flex-wrap:wrap;gap:4px;align-items:center;padding:2px 0}
+.yadd{min-width:72px;font-size:12.5px;color:var(--navy)}
+.yap{display:inline-flex;align-items:center;gap:4px;font-size:12px;border:1px solid;border-radius:999px;padding:0 8px;background:#fff}
+.yap .avtm{margin-left:2px}
 @media (max-width:1100px){ .ycal{grid-template-columns:repeat(3,minmax(0,1fr))} }
 #printArea{display:none}
 @media print{
@@ -276,7 +290,8 @@ button.avtag{border:none;cursor:pointer;font-family:inherit}
   body.print-av #avCard *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
   body.print-av .ycal{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
   body.print-av .ym{break-inside:avoid}
-  body.print-av .avlist{break-inside:avoid}
+  body.print-av .avrow{break-inside:avoid}
+  body.print-av .yd.ya{min-height:24px}
 }
 .mcal{width:100%;table-layout:auto}
 .mcal th{white-space:normal;min-width:96px;font-size:12.5px;line-height:1.35;color:var(--text)}
@@ -568,6 +583,9 @@ input.numin{text-align:right;font-variant-numeric:tabular-nums}
   .ycal{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
   .ym{padding:5px}
   .yd{font-size:11px;padding:2px 0}
+  .yd.ya{min-height:24px}
+  .ydots i{width:4px;height:4px}
+  .yadl{grid-template-columns:1fr}
   .sgrid.hasr label:nth-child(n+3){grid-column:2}
   .dl{grid-template-columns:1fr;gap:2px}
   .dl-l{padding-top:8px}
@@ -2810,19 +2828,79 @@ function dateCalendarCard(plans){
   const nearestIn = ds => { const t = todayStr().slice(0,7); return (ds.find(d=>d.slice(0,7)>=t) || ds[0] || todayStr()).slice(0,7); };
   const nearest = () => nearestIn(all);
   if(!S.avMonth) S.avMonth = nearest();
-  const prog = S.avProg ? list.find(p=>String(p.id)===String(S.avProg)) : null;
-  if(S.avProg && !prog) S.avProg = null;
-  const pick = p => { if(p){ S.avProg = p.id; S.avYear = Number(nearestIn(datesOf(p)).slice(0,4)); } else S.avProg = null; render(); };
+  const ALLY = "__all_year__";   // 전체 프로그램 연간 달력
+  const allYear = S.avProg===ALLY;
+  const prog = S.avProg && !allYear ? list.find(p=>String(p.id)===String(S.avProg)) : null;
+  if(S.avProg && !allYear && !prog) S.avProg = null;
+  const pick = p => { if(p===ALLY){ if(S.avProg!==ALLY) S.avYear = Number(nearest().slice(0,4)); S.avProg = ALLY; }
+    else if(p){ S.avProg = p.id; S.avYear = Number(nearestIn(datesOf(p)).slice(0,4)); } else S.avProg = null; render(); };
   // 프로그램 고르기: [전체(월별)] + 프로그램별 단추
   const selBar = el("div",{class:"avsel noprint"},
     el("span",{class:"mini"},"보기:"),
-    el("button",{class:"avopt"+(!prog?" on":""),onclick:()=>pick(null)},"전체 (월별 달력)"),
+    el("button",{class:"avopt"+(!prog&&!allYear?" on":""),onclick:()=>pick(null)},"전체 (월별 달력)"),
+    el("button",{class:"avopt"+(allYear?" on":""),onclick:()=>pick(ALLY)},"전체 (연간 달력)"),
+    el("span",{class:"avsep"}),
     list.map(p=>{ const n = datesOf(p).length, c = colorOf(p), on = prog===p;
       return el("button",{class:"avopt"+(on?" on":"")+(n?"":" none"),style:on?`background:${c};border-color:${c};color:#fff`:`border-color:${c}`,
         title:n?"이 프로그램의 연간 가능 일정 보기":"세부 일자가 아직 없습니다",onclick:()=>pick(p)},
         el("i",{style:`background:${on?"#fff":c}`}), p.name, el("span",{class:"avcnt"}, n?n+"일":"0")); }));
   const head = el("h3",null,"운영 가능 일자 달력", el("span",{class:"sub noprint"}, "프로그램 [수정] → '운영 가능 세부 일자'에서 날짜를 고르면 표시됩니다 · 보류 제외 · 프로그램을 누르면 1년 일정을 한 화면에 봅니다"));
-  return el("div",{class:"card",id:"avCard"}, head, selBar, prog ? yearView(prog, colorOf(prog)) : monthView());
+  return el("div",{class:"card",id:"avCard"}, head, selBar, allYear ? yearAllView() : prog ? yearView(prog, colorOf(prog)) : monthView());
+
+  // 전체 프로그램을 1년 달력 12개에 함께 표시 (날마다 가능한 프로그램을 색 점으로)
+  function yearAllView(){
+    const y = S.avYear || Number(nearest().slice(0,4));
+    const onDay = d => list.filter(p=>datesOf(p).includes(d));
+    const inYear = all.filter(d=>d.startsWith(y+"-"));
+    const used = list.filter(p=>datesOf(p).some(d=>d.startsWith(y+"-")));
+    const yearsAll = [...new Set(all.map(d=>Number(d.slice(0,4))))].filter(v=>v!==y);
+    const months = [];
+    for(let m=1; m<=12; m++){
+      const ym = `${y}-${pad(m)}`, first = new Date(y, m-1, 1), days = new Date(y, m, 0).getDate();
+      const md = inYear.filter(d=>d.startsWith(ym));
+      const progN = new Set(md.flatMap(d=>onDay(d).map(p=>p.id))).size;
+      const cells = DOW.map((w,i)=>el("span",{class:"yw"+(i===0?" sun":i===6?" sat":"")},w));
+      for(let i=0;i<first.getDay();i++) cells.push(el("span",{class:"yd blank"}));
+      for(let d=1; d<=days; d++){
+        const dd = `${ym}-${pad(d)}`, w = new Date(y, m-1, d).getDay(), ps = onDay(dd);
+        cells.push(el("span",{class:"yd ya"+(ps.length?" has":"")+(w===0?" sun":w===6?" sat":"")+(dd===todayStr()?" today":""),
+          title: ps.length ? shortDate(dd)+"\n"+ps.map(p=>"· "+p.name+(timeOf(p,dd)?" "+timeOf(p,dd):"")).join("\n") : null},
+          el("span",{class:"yn"}, d),
+          ps.length ? el("span",{class:"ydots"}, ps.slice(0,4).map(p=>el("i",{style:`background:${colorOf(p)}`})), ps.length>4 ? el("b",null,"+"+(ps.length-4)) : null) : null));
+      }
+      months.push(el("div",{class:"ym"+(md.length?" has":"")},
+        el("div",{class:"ymh"},
+          el("b",{title:"누르면 이 달의 전체 달력으로",onclick:()=>{ S.avProg=null; S.avMonth=ym; render(); }}, `${m}월`),
+          el("span",{class:"ycnt"}, md.length ? `${md.length}일 · ${progN}개` : "")),
+        el("div",{class:"ygrid"}, cells)));
+    }
+    const byMonth = [];
+    for(let m=1; m<=12; m++){ const md = inYear.filter(d=>d.startsWith(`${y}-${pad(m)}`)); if(md.length) byMonth.push([m, md]); }
+    return el("div",null,
+      el("div",{class:"avbar"},
+        el("span",{class:"avtag",style:"background:var(--navy);font-size:14px;padding:4px 14px"},"전체 프로그램"),
+        el("button",{class:"btn sm noprint",onclick:()=>{ S.avYear=y-1; render(); }},"‹"),
+        el("b",{class:"avm"}, `${y}년`),
+        el("button",{class:"btn sm noprint",onclick:()=>{ S.avYear=y+1; render(); }},"›"),
+        el("span",{class:"ysum"}, inYear.length ? `가능일 ${inYear.length}일 · 프로그램 ${used.length}개` : "이 해에는 가능일이 없습니다"),
+        el("div",{class:"spacer"}),
+        yearsAll.length ? el("span",{class:"mini noprint"}, "다른 해: ", yearsAll.map(v=>el("a",{href:"#",onclick:e=>{ e.preventDefault(); S.avYear=v; render(); }}, v+"년 "))) : null,
+        el("button",{class:"btn sm noprint",onclick:printYear},"🖨 인쇄"),
+        el("button",{class:"btn sm noprint",onclick:()=>pick(null)},"월별 보기로")),
+      used.length ? el("div",{class:"ylegend"}, el("span",{class:"mini"},"범례"),
+        used.map(p=>el("button",{class:"ylg",title:"이 프로그램만 보기",onclick:()=>pick(p)},
+          el("i",{style:`background:${colorOf(p)}`}), p.name, el("span",{class:"mini"}, " "+datesOf(p).filter(d=>d.startsWith(y+"-")).length+"일")))) : null,
+      el("div",{class:"ycal"}, months),
+      el("div",{class:"avlist"},
+        el("div",{class:"avlh"}, `${y}년 월별 가능 일자 (전체 프로그램)`),
+        byMonth.length ? byMonth.map(([m, md])=>el("div",{class:"avrow"},
+            el("b",{class:"ymon"}, `${m}월`), el("span",{class:"mini"}, `${md.length}일`),
+            el("div",{class:"yadl"}, md.map(d=>el("div",{class:"yad"},
+              el("b",{class:"yadd"}, shortDate(d)),
+              onDay(d).map(p=>el("span",{class:"yap",style:`border-color:${colorOf(p)}`},
+                el("i",{style:`background:${colorOf(p)}`}), p.name, timeOf(p,d) ? el("span",{class:"avtm"}, timeOf(p,d)) : null)))))))
+          : el("div",{class:"empty"}, all.length ? "이 해에는 고른 날짜가 없습니다. ‹ › 로 다른 해를 보세요." : "아직 세부 일자를 고른 프로그램이 없습니다.")));
+  }
 
   function yearView(p, color){
     const y = S.avYear || Number(nearestIn(datesOf(p)).slice(0,4));
