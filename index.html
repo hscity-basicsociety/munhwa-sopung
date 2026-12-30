@@ -27,7 +27,7 @@
                  공통 → sort(목록 순서, 작은 것부터)  ※ phone·sort 칸은 2026. 12. 16. 추가
   - plan_programs 기획: name, status(검토중/확정/보류), institution, category, capacity, sessions,
                  cost_items(jsonb [{name,price,qty,unit}]), place_status(확정/섭외 필요), place, venue, memo, sort(순서),
-                 months(운영 가능 월: "상시" 또는 "3,4,5"), dates(jsonb 운영 가능 세부 일자 ["2027-05-12", …])  ※ dates 2026. 12. 30. 추가
+                 months(운영 가능 월: "상시" 또는 "3,4,5"), dates(jsonb 운영 가능 세부 일자 ["2027-05-12", {"d":"2027-05-13","t":"10:00~12:00"}, …] 시간은 선택)  ※ dates 2026. 12. 30. 추가
   - venues       대관 장소: name, status, region, address, capacity, fee, fee_note, contact, parking, memo, sort(순서)
 
   [쉽게 바꾸는 숫자] 스크립트 위쪽
@@ -171,7 +171,7 @@ a.mail:hover{text-decoration:underline}
 .dgrid{display:grid;grid-template-columns:repeat(7,1fr);gap:3px}
 .dgrid .dw{font-size:11px;text-align:center;color:var(--muted)}
 .dc{border:1px solid transparent;background:#f4f6fb;border-radius:6px;padding:5px 0;font-size:12.5px;cursor:pointer;color:var(--text)}
-.dc.empty{background:none;cursor:default}
+.dc.blank{background:none;cursor:default}
 .dc.sun,.dw.sun{color:#c8372a}.dc.sat,.dw.sat{color:#2563eb}
 .dc.today{border-color:var(--accent)}
 .dc.on{background:var(--navy);color:#fff;font-weight:700}
@@ -179,6 +179,17 @@ a.mail:hover{text-decoration:underline}
 .dchips{display:flex;flex-wrap:wrap;gap:5px;align-items:center}
 .dchip{display:inline-flex;align-items:center;gap:2px;background:var(--pri-l);color:var(--navy);border-radius:999px;padding:2px 4px 2px 9px;font-size:12.5px;cursor:pointer}
 .dchip button{border:none;background:none;color:var(--muted);cursor:pointer;font-size:14px;padding:0 4px}
+.dlh{display:flex;align-items:center;justify-content:space-between;gap:6px;width:100%}
+.dlist{display:flex;flex-direction:column;gap:4px;max-height:260px;overflow-y:auto;width:100%;padding-right:2px}
+.drow{display:flex;align-items:center;gap:6px}
+.drow .dchip{padding:3px 10px;flex:0 0 96px;justify-content:center}
+.dtime{flex:1 1 0;width:auto !important;min-width:110px;padding:5px 8px !important;font-size:13px !important}
+.dx{flex:0 0 auto;border:none;background:none;color:var(--muted);cursor:pointer;font-size:16px;padding:0 4px}
+.dall{display:flex;gap:6px;width:100%;padding-top:4px;border-top:1px dashed var(--line)}
+.ydt{position:absolute;right:2px;top:2px;width:4px;height:4px;border-radius:50%;background:#fff}
+.yd{position:relative}
+.avtm{margin-left:5px;font-weight:700;color:#c2410c}
+.avpt{opacity:.9;font-size:10px}
 .dsum{font-size:11.5px;color:var(--navy);margin-top:3px;line-height:1.35}
 .dsum div{color:var(--muted)}
 .avbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-bottom:8px}
@@ -187,7 +198,7 @@ a.mail:hover{text-decoration:underline}
 .avw{text-align:center;font-size:12px;font-weight:700;color:var(--muted);background:#f4f6fb;padding:5px 0;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
 .avw.sun,.avd.sun{color:#c8372a}.avw.sat,.avd.sat{color:#2563eb}
 .avc{min-height:78px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:4px;display:flex;flex-direction:column;gap:2px;min-width:0}
-.avc.empty{background:#fafbfd}
+.avc.blank{background:#fafbfd}
 .avc.has{background:#fbfcff}
 .avc.today{box-shadow:inset 0 0 0 2px var(--accent)}
 .avd{font-size:12px;font-weight:700;display:flex;justify-content:space-between}
@@ -201,6 +212,43 @@ a.mail:hover{text-decoration:underline}
 .avds{display:flex;flex-wrap:wrap;gap:4px}
 .avdchip{font-size:12px;background:#f2f4f8;border-radius:999px;padding:1px 8px;cursor:pointer;white-space:nowrap}
 .avdchip.cur{background:var(--pri-l);color:var(--navy);font-weight:600}
+button.avtag{border:none;cursor:pointer;font-family:inherit}
+.avsel{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin:2px 0 12px;padding-bottom:10px;border-bottom:1px dashed var(--line)}
+.avopt{display:inline-flex;align-items:center;gap:6px;border:1.5px solid var(--line);background:#fff;border-radius:999px;padding:4px 11px;font-size:13px;cursor:pointer;font-family:inherit;color:var(--text)}
+.avopt i{width:9px;height:9px;border-radius:50%;display:inline-block}
+.avopt.on{background:var(--navy);border-color:var(--navy);color:#fff;font-weight:600}
+.avopt.none{opacity:.55}
+.avcnt{font-size:11px;opacity:.8}
+.ysum{font-weight:600;color:var(--text)}
+.ycal{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.ym{border:1px solid var(--line);border-radius:8px;padding:7px 8px 8px;background:#fff}
+.ym.has{border-color:#c9d4ea;background:#fbfcff}
+.ymh{display:flex;align-items:center;gap:6px;margin-bottom:4px}
+.ymh b{color:var(--navy);cursor:pointer}
+.ytag{font-size:10.5px;background:#eef6ee;color:#1e7a45;border-radius:4px;padding:0 5px}
+.ycnt{margin-left:auto;font-size:12px;font-weight:700}
+.ygrid{display:grid;grid-template-columns:repeat(7,1fr);gap:2px;text-align:center}
+.yw{font-size:10.5px;color:var(--muted)}
+.yd{font-size:12px;padding:3px 0;border-radius:4px;line-height:1.3}
+.yd.sun,.yw.sun{color:#c8372a}.yd.sat,.yw.sat{color:#2563eb}
+.yd.on{color:#fff;font-weight:700}
+.yd.today{box-shadow:inset 0 0 0 1.5px var(--accent)}
+.ymon{min-width:34px;color:var(--navy);padding-top:2px}
+@media (max-width:1100px){ .ycal{grid-template-columns:repeat(3,minmax(0,1fr))} }
+#printArea{display:none}
+@media print{
+  body.print-av #printArea{display:block}
+  body.print-av > *:not(#printArea){display:none !important}
+  body.print-av{background:#fff}
+  #printArea .ptitle{font-size:11px;color:#666;margin-bottom:4px}
+  body.print-av #avCard{width:100%;box-shadow:none;border:none;margin:0;padding:0}
+  body.print-av #avCard h3{margin-top:0}
+  body.print-av #avCard .noprint{display:none !important}
+  body.print-av #avCard *{-webkit-print-color-adjust:exact;print-color-adjust:exact}
+  body.print-av .ycal{grid-template-columns:repeat(4,minmax(0,1fr));gap:6px}
+  body.print-av .ym{break-inside:avoid}
+  body.print-av .avlist{break-inside:avoid}
+}
 .mcal{width:100%;table-layout:auto}
 .mcal th{white-space:normal;min-width:96px;font-size:12.5px;line-height:1.35;color:var(--text)}
 .mcal th .mini{font-weight:400;margin-top:2px}
@@ -485,6 +533,9 @@ input.numin{text-align:right;font-variant-numeric:tabular-nums}
   .avc{min-height:56px;padding:2px}
   .avp{font-size:9.5px;padding:0 3px}
   .avrow{flex-wrap:wrap}
+  .ycal{grid-template-columns:repeat(2,minmax(0,1fr));gap:6px}
+  .ym{padding:5px}
+  .yd{font-size:11px;padding:2px 0}
   .sgrid.hasr label:nth-child(n+3){grid-column:2}
   .dl{grid-template-columns:1fr;gap:2px}
   .dl-l{padding-top:8px}
@@ -608,9 +659,26 @@ const pad = n => String(n).padStart(2,"0");
 function todayStr(){ const d=new Date(); return d.getFullYear()+"-"+pad(d.getMonth()+1)+"-"+pad(d.getDate()); }
 // "2027-05-12" → "5. 12.(수)" (해가 다르면 앞에 연도)
 function shortDate(ds, withYear){ if(!ds) return ""; const d=new Date(ds+"T00:00:00"); return `${withYear?d.getFullYear()+". ":""}${d.getMonth()+1}. ${d.getDate()}.(${DOW[d.getDay()]})`; }
-// 기획 프로그램의 운영 가능 세부 일자: plan_programs.dates = ["2027-05-12", …]
-const datesOf = p => (p && Array.isArray(p.dates) ? p.dates : []).filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)).sort();
-const datesText = (p, sep) => { const d = datesOf(p); const multiYear = new Set(d.map(x=>x.slice(0,4))).size > 1; return d.map(x=>shortDate(x, multiYear)).join(sep||", "); };
+// 기획 프로그램의 운영 가능 세부 일자: plan_programs.dates = ["2027-05-12", {"d":"2027-05-13","t":"10:00~12:00"}, …]
+//  · 시간이 없으면 날짜 글자만, 시간이 있으면 {d, t}로 저장 (예전 자료도 그대로 읽힘)
+const dateItems = p => (p && Array.isArray(p.dates) ? p.dates : [])
+  .map(x => typeof x==="string" ? {d:x, t:""} : (x && typeof x==="object" ? {d:String(x.d||""), t:String(x.t||"")} : null))
+  .filter(x => x && /^\d{4}-\d{2}-\d{2}$/.test(x.d)).sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0);
+const datesOf = p => dateItems(p).map(x=>x.d);
+const timeOf = (p, d) => (dateItems(p).find(x=>x.d===d) || {}).t || "";
+const datesText = (p, sep) => { const it = dateItems(p); const multiYear = new Set(it.map(x=>x.d.slice(0,4))).size > 1; return it.map(x=>shortDate(x.d, multiYear)+(x.t?" "+x.t:"")).join(sep||", "); };
+// 시간 글자 다듬기: "1000-1200" → "10:00~12:00", "10시~12시 30분" → "10:00~12:30", 여러 개는 쉼표
+function normTime(t){
+  t = String(t||"").trim(); if(!t) return "";
+  return t.split(/\s*[,，/]\s*/).map(seg => seg
+    .replace(/\s*[-~∼〜–—]\s*/g, "~")
+    .replace(/(\d{1,2})\s*시\s*(\d{1,2})\s*분?/g, (_,h,m)=>pad(h)+":"+pad(m))
+    .replace(/(\d{1,2})\s*시\s*반/g, (_,h)=>pad(h)+":30")
+    .replace(/(\d{1,2})\s*시/g, (_,h)=>pad(h)+":00")
+    .replace(/(^|[^\d:])(\d{1,2})(\d{2})(?![\d:])/g, (_,a,h,m)=>a+pad(h)+":"+m)
+    .replace(/(^|[^\d])(\d):(\d{2})/g, "$10$2:$3")
+  ).filter(Boolean).join(", ");
+}
 function dateLabel(s){ if(!s) return ""; const d=new Date(s+"T00:00:00"); return `${d.getFullYear()}. ${d.getMonth()+1}. ${d.getDate()}.(${DOW[d.getDay()]})`; }
 function shortDate(s){ if(!s) return ""; const d=new Date(s+"T00:00:00"); return `${d.getMonth()+1}. ${d.getDate()}.(${DOW[d.getDay()]})`; }
 function hm(t){ return (t||"").slice(0,5); }
@@ -820,7 +888,7 @@ function demoData(){
   ];
   const plan_programs = pp.map(r=>({id:++id,name:r[0],institution:r[1],category:r[2],capacity:r[3],sessions:r[4],status:r[5],
     place_status:r[6],place:r[7],venue:r[8],cost_items:r[9],memo:r[10],updated_by:by,updated_at:now,
-    dates:{"미술 놀이터":["2027-04-14","2027-04-15","2027-04-21","2027-05-12","2027-05-13","2027-06-09"],"역사 탐험대":["2027-04-15","2027-04-22","2027-05-13","2027-05-20","2027-09-16"],"신나는 체육":["2027-05-12","2027-05-26","2027-06-02"]}[r[0]]||null,
+    dates:{"미술 놀이터":[{"d":"2027-04-14","t":"10:00~12:00"},{"d":"2027-04-15","t":"10:00~12:00, 14:00~16:00"},"2027-04-21","2027-05-12",{"d":"2027-05-13","t":"13:30~15:00"},"2027-06-09"],"역사 탐험대":["2027-04-15","2027-04-22","2027-05-13","2027-05-20","2027-09-16"],"신나는 체육":["2027-05-12","2027-05-26","2027-06-02"]}[r[0]]||null,
     months:{"AI 놀이 체험":"상시","역사 탐험대":"3,4,5,9,10,11","미술 놀이터":"4,5,6","환경 교실":"4,5,6,7,8,9,10","신나는 체육":"5,6,9,10","단체공연 관람①":"5","단체공연 관람②":"10,12"}[r[0]]||null}));
   const vv = [
     ["동탄 공연장(예시)","동탄","가능","화성시 동탄○○로 00 (예시 주소)",400,1500000,"1회(3시간) 기준","031-000-0000","대형버스 하차 가능, 주차 50대","5월 평일 오전 대관 가능"],
@@ -1140,8 +1208,9 @@ function openForm(title, fields, init, onSave, onDelete){
     const v = init[f.k] ?? f.def ?? "";
     if(f.type==="dates"){
       // 작은 달력에서 날짜를 눌러 켜고 끔 + 날짜를 직접 쳐서 추가(20270512, 2027-05-12, 5/12)
-      const sel = new Set(Array.isArray(v) ? v.filter(x=>/^\d{4}-\d{2}-\d{2}$/.test(x)) : []);
-      let ym = ([...sel].sort()[0] || todayStr()).slice(0,7);
+      // sel: 날짜 → 시간(없으면 "")
+      const sel = new Map(dateItems({dates: Array.isArray(v) ? v : []}).map(x=>[x.d, x.t]));
+      let ym = ([...sel.keys()].sort()[0] || todayStr()).slice(0,7);
       inp = el("div",{class:"dpick"});
       const cal = el("div",{class:"dcal"}), chips = el("div",{class:"dchips"});
       const quick = el("input",{placeholder:"날짜 직접 입력 후 Enter (예: 20270512)",inputmode:"numeric"});
@@ -1153,31 +1222,45 @@ function openForm(title, fields, init, onSave, onDelete){
         const [y,mo] = ym.split("-").map(Number), first = new Date(y, mo-1, 1), days = new Date(y, mo, 0).getDate();
         const move = d => { const n = new Date(y, mo-1+d, 1); ym = n.getFullYear()+"-"+pad(n.getMonth()+1); draw(); };
         const cells = [];
-        for(let i=0;i<first.getDay();i++) cells.push(el("span",{class:"dc empty"}));
+        for(let i=0;i<first.getDay();i++) cells.push(el("span",{class:"dc blank"}));
         for(let d=1; d<=days; d++){
           const ds = `${ym}-${pad(d)}`, w = new Date(y, mo-1, d).getDay();
           cells.push(el("button",{type:"button",class:"dc"+(sel.has(ds)?" on":"")+(w===0?" sun":w===6?" sat":"")+(ds===todayStr()?" today":""),
-            onclick:()=>{ sel.has(ds) ? sel.delete(ds) : sel.add(ds); draw(); }}, d));
+            onclick:()=>{ sel.has(ds) ? sel.delete(ds) : sel.set(ds, ""); draw(); }}, d));
         }
-        const inMonth = [...sel].filter(x=>x.startsWith(ym)).length;
+        const inMonth = [...sel.keys()].filter(x=>x.startsWith(ym)).length;
         cal.replaceChildren(
           el("div",{class:"dch"},
             el("button",{type:"button",class:"btn sm",onclick:()=>move(-1)},"‹"),
             el("b",null,`${y}년 ${mo}월`), el("span",{class:"mini"}, inMonth ? `이 달 ${inMonth}일` : ""),
             el("button",{type:"button",class:"btn sm",onclick:()=>move(1)},"›")),
           el("div",{class:"dgrid"}, DOW.map((w,i)=>el("span",{class:"dw"+(i===0?" sun":i===6?" sat":"")},w)), cells));
-        const list = [...sel].sort(), multiYear = new Set(list.map(x=>x.slice(0,4))).size > 1;
-        chips.replaceChildren(...(list.length ? [el("span",{class:"mini"},`고른 날 ${list.length}일`), ...list.map(ds=>el("span",{class:"dchip",title:"누르면 그 달로 이동"},
-            el("span",{onclick:()=>{ ym = ds.slice(0,7); draw(); }}, shortDate(ds, multiYear)),
-            el("button",{type:"button",title:"빼기",onclick:()=>{ sel.delete(ds); draw(); }},"×"))),
-            el("button",{type:"button",class:"btn sm",onclick:()=>{ sel.clear(); draw(); }},"모두 지우기")]
-          : [el("span",{class:"mini"},"달력에서 날짜를 누르면 여기에 쌓입니다.")]));
+        const list = [...sel.keys()].sort(), multiYear = new Set(list.map(x=>x.slice(0,4))).size > 1;
+        // 시간 칸: 입력 중에는 다시 그리지 않음(한글·커서 유지), 칸을 벗어나거나 Enter를 누르면 모양만 다듬음
+        const timeBox = ds => { const t = el("input",{class:"dtime",value:sel.get(ds)||"",placeholder:"시간 (선택)"});
+          t.addEventListener("input", ()=>sel.set(ds, t.value));
+          const fix = ()=>{ t.value = normTime(t.value); sel.set(ds, t.value); };
+          t.addEventListener("change", fix);
+          t.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); fix(); t.blur(); } });
+          return t; };
+        const allTime = el("input",{class:"dtime",placeholder:"모든 날짜에 같은 시간"});
+        allTime.addEventListener("keydown", e=>{ if(e.key==="Enter"){ e.preventDefault(); applyAll(); } });
+        const applyAll = () => { const t = normTime(allTime.value); for(const k of sel.keys()) sel.set(k, t); draw(); };
+        chips.replaceChildren(...(list.length ? [
+            el("div",{class:"dlh"}, el("span",{class:"mini"},`고른 날 ${list.length}일 · 시간은 선택`),
+              el("button",{type:"button",class:"btn sm",onclick:()=>{ sel.clear(); draw(); }},"모두 지우기")),
+            el("div",{class:"dlist"}, list.map(ds=>el("div",{class:"drow"},
+              el("span",{class:"dchip",title:"누르면 그 달로 이동",onclick:()=>{ ym = ds.slice(0,7); draw(); }}, shortDate(ds, multiYear)),
+              timeBox(ds),
+              el("button",{type:"button",class:"dx",title:"빼기",onclick:()=>{ sel.delete(ds); draw(); }},"×")))),
+            list.length>1 ? el("div",{class:"dall"}, allTime, el("button",{type:"button",class:"btn sm",onclick:applyAll},"모두 적용")) : null]
+          : [el("span",{class:"mini"},"달력에서 날짜를 누르면 여기에 쌓입니다. 날짜마다 시간도 적을 수 있습니다(선택).")]));
       };
       quick.addEventListener("keydown", e=>{ if(e.key!=="Enter") return; e.preventDefault();
         const ds = parse(quick.value); if(!ds || isNaN(new Date(ds+"T00:00:00"))){ quick.select(); return; }
-        sel.add(ds); ym = ds.slice(0,7); quick.value = ""; draw(); });
+        if(!sel.has(ds)) sel.set(ds, ""); ym = ds.slice(0,7); quick.value = ""; draw(); });
       inp.append(el("div",{class:"dtop"}, cal, el("div",{class:"dside"}, quick, chips)));
-      inp._dates = () => [...sel].sort();
+      inp._dates = () => [...sel.keys()].sort().map(d => { const t = normTime(sel.get(d)); return t ? {d, t} : d; });
       draw();
     }else if(f.type==="months"){
       // 상시 + 1~12월 단추 (상시를 고르면 달 단추는 흐려지고 무시됨)
@@ -2437,7 +2520,7 @@ function programFields(){
     {k:"months",label:"운영 가능 월",type:"months",full:true,
       help:"운영할 수 있는 달을 누르세요(여러 개 가능). 1년 내내 가능하면 '상시'. 기획 탭 맨 아래 달력에 표시됩니다."},
     {k:"dates",label:"운영 가능 세부 일자",type:"dates",full:true,
-      help:"기관과 협의해 정해진 날짜가 있으면 달력에서 눌러 고르세요. 기획 탭 맨 아래 '운영 가능 일자 달력'에 프로그램별로 표시됩니다."},
+      help:"기관과 협의해 정해진 날짜가 있으면 달력에서 눌러 고르세요. 기획 탭 '대관 장소 후보' 아래 '운영 가능 일자 달력'에 프로그램별로 표시됩니다."},
     {k:"cost_items",label:"산출내역 (항목마다 1회당 / 총액 선택)",type:"items",full:true,
       help:"강사비처럼 매회 드는 비용은 '1회당', 재료비처럼 전체 금액만 정해진 비용은 '총액'을 고르세요. 총액은 계획 운영 횟수로 나눠 1회당 비용에 더해집니다.",
       onInput:inp=>{
@@ -2576,7 +2659,7 @@ function viewPlan(){
           el("td",{class:"wrap memo"}, v.memo ? el("div",{style:"white-space:pre-line"},v.memo) : el("span",{class:"mini"},"-")),
           el("td",null, el("button",{class:"btn sm",onclick:()=>editVenue(v)},"수정")));
       }) : el("tr",null, el("td",{colspan:12,class:"empty"},"등록된 대관 장소가 없습니다."))))));
-  return el("div",null, kpis, progCard, venueCard, monthCalendarCard(pAll), dateCalendarCard(pAll));
+  return el("div",null, kpis, progCard, venueCard, dateCalendarCard(pAll), monthCalendarCard(pAll));
 }
 // 프로그램별 운영 가능 월 달력: 세로 = 1~12월, 가로 = 프로그램 (기획 표 순서)
 function monthCalendarCard(plans){
@@ -2617,41 +2700,117 @@ function dateCalendarCard(plans){
   const list = plans.filter(p=>p.status!=="보류");
   const colorOf = p => PCOLORS[plans.indexOf(p) % PCOLORS.length];
   const all = [...new Set(list.flatMap(datesOf))].sort();
-  const nearest = () => { const t = todayStr().slice(0,7); return (all.find(d=>d.slice(0,7)>=t) || all[0] || todayStr()).slice(0,7); };
+  const nearestIn = ds => { const t = todayStr().slice(0,7); return (ds.find(d=>d.slice(0,7)>=t) || ds[0] || todayStr()).slice(0,7); };
+  const nearest = () => nearestIn(all);
   if(!S.avMonth) S.avMonth = nearest();
-  const [y,m] = S.avMonth.split("-").map(Number);
-  const first = new Date(y, m-1, 1), days = new Date(y, m, 0).getDate();
-  const move = d => { const n = new Date(y, m-1+d, 1); S.avMonth = n.getFullYear()+"-"+pad(n.getMonth()+1); render(); };
-  const cells = [];
-  for(let i=0;i<first.getDay();i++) cells.push(el("div",{class:"avc empty"}));
-  for(let d=1; d<=days; d++){
-    const ds = `${S.avMonth}-${pad(d)}`, w = new Date(y, m-1, d).getDay(), ps = list.filter(p=>datesOf(p).includes(ds));
-    cells.push(el("div",{class:"avc"+(ps.length?" has":"")+(ds===todayStr()?" today":"")},
-      el("div",{class:"avd"+(w===0?" sun":w===6?" sat":"")}, d, ps.length ? el("span",{class:"avn"}, ps.length+"개") : null),
-      ps.map(p=>el("div",{class:"avp",style:`background:${colorOf(p)}`,title:p.name}, p.name))));
+  const prog = S.avProg ? list.find(p=>String(p.id)===String(S.avProg)) : null;
+  if(S.avProg && !prog) S.avProg = null;
+  const pick = p => { if(p){ S.avProg = p.id; S.avYear = Number(nearestIn(datesOf(p)).slice(0,4)); } else S.avProg = null; render(); };
+  // 프로그램 고르기: [전체(월별)] + 프로그램별 단추
+  const selBar = el("div",{class:"avsel noprint"},
+    el("span",{class:"mini"},"보기:"),
+    el("button",{class:"avopt"+(!prog?" on":""),onclick:()=>pick(null)},"전체 (월별 달력)"),
+    list.map(p=>{ const n = datesOf(p).length, c = colorOf(p), on = prog===p;
+      return el("button",{class:"avopt"+(on?" on":"")+(n?"":" none"),style:on?`background:${c};border-color:${c};color:#fff`:`border-color:${c}`,
+        title:n?"이 프로그램의 연간 가능 일정 보기":"세부 일자가 아직 없습니다",onclick:()=>pick(p)},
+        el("i",{style:`background:${on?"#fff":c}`}), p.name, el("span",{class:"avcnt"}, n?n+"일":"0")); }));
+  const head = el("h3",null,"운영 가능 일자 달력", el("span",{class:"sub noprint"}, "프로그램 [수정] → '운영 가능 세부 일자'에서 날짜를 고르면 표시됩니다 · 보류 제외 · 프로그램을 누르면 1년 일정을 한 화면에 봅니다"));
+  return el("div",{class:"card",id:"avCard"}, head, selBar, prog ? yearView(prog, colorOf(prog)) : monthView());
+
+  function yearView(p, color){
+    const y = S.avYear || Number(nearestIn(datesOf(p)).slice(0,4));
+    const ds = datesOf(p), inYear = ds.filter(d=>d.startsWith(y+"-")), set = new Set(inYear);
+    const years = [...new Set(ds.map(d=>Number(d.slice(0,4))))];
+    const dowCnt = DOW.map((w,i)=>[w, inYear.filter(d=>new Date(d+"T00:00:00").getDay()===i).length]).filter(x=>x[1]);
+    const mset = p.months==="상시" ? null : new Set(String(p.months||"").split(",").filter(Boolean).map(Number));
+    const months = [];
+    for(let m=1; m<=12; m++){
+      const ym = `${y}-${pad(m)}`, first = new Date(y, m-1, 1), days = new Date(y, m, 0).getDate();
+      const cnt = inYear.filter(d=>d.startsWith(ym)).length;
+      const cells = DOW.map((w,i)=>el("span",{class:"yw"+(i===0?" sun":i===6?" sat":"")},w));
+      for(let i=0;i<first.getDay();i++) cells.push(el("span",{class:"yd blank"}));
+      for(let d=1; d<=days; d++){
+        const dd = `${ym}-${pad(d)}`, w = new Date(y, m-1, d).getDay(), on = set.has(dd);
+        cells.push(el("span",{class:"yd"+(on?" on":"")+(w===0?" sun":w===6?" sat":"")+(dd===todayStr()?" today":""),
+          style:on?`background:${color}`:null, title:on?`${p.name} · ${shortDate(dd)}${timeOf(p,dd)?" "+timeOf(p,dd):""}`:null}, d,
+          on && timeOf(p,dd) ? el("i",{class:"ydt"}) : null));
+      }
+      const avail = mset===null ? !!p.months : mset.has(m);
+      months.push(el("div",{class:"ym"+(cnt?" has":"")},
+        el("div",{class:"ymh"},
+          el("b",{class:"noprint-link",title:"누르면 이 달의 전체 달력으로",onclick:()=>{ S.avProg=null; S.avMonth=ym; render(); }}, `${m}월`),
+          avail ? el("span",{class:"ytag"},"가능 월") : null,
+          el("span",{class:"ycnt",style:cnt?`color:${color}`:null}, cnt ? cnt+"일" : "")),
+        el("div",{class:"ygrid"}, cells)));
+    }
+    const byMonth = [];
+    for(let m=1; m<=12; m++){ const md = inYear.filter(d=>d.startsWith(`${y}-${pad(m)}`)); if(md.length) byMonth.push([m, md]); }
+    const info = [p.institution ? "운영기관: "+p.institution : null, p.months ? "운영 가능 월: "+monthsText(p.months) : null].filter(Boolean).join(" · ");
+    return el("div",null,
+      el("div",{class:"avbar"},
+        el("span",{class:"avtag",style:`background:${color};font-size:14px;padding:4px 14px`}, p.name),
+        el("button",{class:"btn sm noprint",onclick:()=>{ S.avYear=y-1; render(); }},"‹"),
+        el("b",{class:"avm"}, `${y}년`),
+        el("button",{class:"btn sm noprint",onclick:()=>{ S.avYear=y+1; render(); }},"›"),
+        el("span",{class:"ysum"}, inYear.length ? `가능일 ${inYear.length}일` + (dowCnt.length ? " (" + dowCnt.map(([w,n])=>`${w} ${n}`).join(" · ") + ")" : "") : "이 해에는 가능일이 없습니다"),
+        el("div",{class:"spacer"}),
+        years.filter(v=>v!==y).length ? el("span",{class:"mini noprint"}, "다른 해: ", years.filter(v=>v!==y).map(v=>el("a",{href:"#",onclick:e=>{ e.preventDefault(); S.avYear=v; render(); }}, v+"년 "))) : null,
+        el("button",{class:"btn sm noprint",onclick:printYear},"🖨 인쇄"),
+        el("button",{class:"btn sm noprint",onclick:()=>pick(null)},"전체 보기로")),
+      info ? el("div",{class:"mini",style:"margin:-2px 0 8px"}, info) : null,
+      el("div",{class:"ycal"}, months),
+      el("div",{class:"avlist"},
+        el("div",{class:"avlh"}, `${y}년 월별 가능 일자`),
+        byMonth.length ? byMonth.map(([m, md])=>el("div",{class:"avrow"},
+            el("b",{class:"ymon"}, `${m}월`), el("span",{class:"mini"}, `${md.length}일`),
+            el("div",{class:"avds"}, md.map(d=>el("span",{class:"avdchip cur"+(timeOf(p,d)?" timed":"")}, shortDate(d), timeOf(p,d) ? el("span",{class:"avtm"}, timeOf(p,d)) : null)))))
+          : el("div",{class:"empty"}, ds.length ? "이 해에는 고른 날짜가 없습니다. ‹ › 로 다른 해를 보세요." : "아직 세부 일자를 고르지 않았습니다. 기획 표에서 이 프로그램을 [수정]해 날짜를 고르세요.")));
   }
-  const monthCount = list.filter(p=>datesOf(p).some(x=>x.startsWith(S.avMonth))).length;
-  const withDates = list.filter(p=>datesOf(p).length), without = list.filter(p=>!datesOf(p).length);
-  return el("div",{class:"card"},
-    el("h3",null,"운영 가능 일자 달력", el("span",{class:"sub"}, "프로그램 [수정] → '운영 가능 세부 일자'에서 날짜를 고르면 표시됩니다 · 보류 제외")),
-    el("div",{class:"avbar"},
-      el("button",{class:"btn sm",onclick:()=>move(-1)},"‹ 이전 달"),
-      el("b",{class:"avm"}, `${y}년 ${m}월`),
-      el("button",{class:"btn sm",onclick:()=>move(1)},"다음 달 ›"),
-      el("span",{class:"mini"}, monthCount ? `이 달에 가능일이 있는 프로그램 ${monthCount}개` : "이 달에는 가능일이 없습니다"),
-      el("div",{class:"spacer"}),
-      all.length ? el("button",{class:"btn sm",onclick:()=>{ S.avMonth = nearest(); render(); }},"가장 가까운 가능일로") : null),
-    el("div",{class:"avgrid"}, DOW.map((w,i)=>el("div",{class:"avw"+(i===0?" sun":i===6?" sat":"")},w)), cells),
-    el("div",{class:"avlist"},
-      el("div",{class:"avlh"},"프로그램별 운영 가능 일자"),
-      withDates.length ? withDates.map(p=>{ const ds = datesOf(p), my = new Set(ds.map(x=>x.slice(0,4))).size>1;
-        return el("div",{class:"avrow"},
-          el("span",{class:"avtag",style:`background:${colorOf(p)}`}, p.name),
-          el("span",{class:"mini"}, `${ds.length}일`),
-          el("div",{class:"avds"}, ds.map(d=>el("span",{class:"avdchip"+(d.startsWith(S.avMonth)?" cur":""),title:"누르면 그 달로 이동",
-            onclick:()=>{ S.avMonth = d.slice(0,7); render(); }}, shortDate(d, my))))); })
-        : el("div",{class:"empty"},"아직 세부 일자를 고른 프로그램이 없습니다."),
-      without.length ? el("div",{class:"mini",style:"margin-top:6px"}, "세부 일자 미입력: " + without.map(p=>p.name).join(", ")) : null));
+
+  function monthView(){
+    const [y,m] = S.avMonth.split("-").map(Number);
+    const first = new Date(y, m-1, 1), days = new Date(y, m, 0).getDate();
+    const move = d => { const n = new Date(y, m-1+d, 1); S.avMonth = n.getFullYear()+"-"+pad(n.getMonth()+1); render(); };
+    const cells = [];
+    for(let i=0;i<first.getDay();i++) cells.push(el("div",{class:"avc blank"}));
+    for(let d=1; d<=days; d++){
+      const ds = `${S.avMonth}-${pad(d)}`, w = new Date(y, m-1, d).getDay(), ps = list.filter(p=>datesOf(p).includes(ds));
+      cells.push(el("div",{class:"avc"+(ps.length?" has":"")+(ds===todayStr()?" today":"")},
+        el("div",{class:"avd"+(w===0?" sun":w===6?" sat":"")}, d, ps.length ? el("span",{class:"avn"}, ps.length+"개") : null),
+        ps.map(p=>el("div",{class:"avp",style:`background:${colorOf(p)}`,title:p.name+(timeOf(p,ds)?" · "+timeOf(p,ds):"")}, p.name, timeOf(p,ds) ? el("span",{class:"avpt"}, " "+timeOf(p,ds)) : null))));
+    }
+    const monthCount = list.filter(p=>datesOf(p).some(x=>x.startsWith(S.avMonth))).length;
+    const withDates = list.filter(p=>datesOf(p).length), without = list.filter(p=>!datesOf(p).length);
+    return el("div",null,
+      el("div",{class:"avbar"},
+        el("button",{class:"btn sm",onclick:()=>move(-1)},"‹ 이전 달"),
+        el("b",{class:"avm"}, `${y}년 ${m}월`),
+        el("button",{class:"btn sm",onclick:()=>move(1)},"다음 달 ›"),
+        el("span",{class:"mini"}, monthCount ? `이 달에 가능일이 있는 프로그램 ${monthCount}개` : "이 달에는 가능일이 없습니다"),
+        el("div",{class:"spacer"}),
+        all.length ? el("button",{class:"btn sm",onclick:()=>{ S.avMonth = nearest(); render(); }},"가장 가까운 가능일로") : null),
+      el("div",{class:"avgrid"}, DOW.map((w,i)=>el("div",{class:"avw"+(i===0?" sun":i===6?" sat":"")},w)), cells),
+      el("div",{class:"avlist"},
+        el("div",{class:"avlh"},"프로그램별 운영 가능 일자 ", el("span",{class:"mini"},"(프로그램 이름을 누르면 1년 일정)")),
+        withDates.length ? withDates.map(p=>{ const ds = datesOf(p), my = new Set(ds.map(x=>x.slice(0,4))).size>1;
+          return el("div",{class:"avrow"},
+            el("button",{class:"avtag",style:`background:${colorOf(p)}`,title:"1년 일정 보기",onclick:()=>pick(p)}, p.name),
+            el("span",{class:"mini"}, `${ds.length}일`),
+            el("div",{class:"avds"}, ds.map(d=>el("span",{class:"avdchip"+(d.startsWith(S.avMonth)?" cur":""),title:"누르면 그 달로 이동",
+              onclick:()=>{ S.avMonth = d.slice(0,7); render(); }}, shortDate(d, my), timeOf(p,d) ? el("span",{class:"avtm"}, timeOf(p,d)) : null)))); })
+          : el("div",{class:"empty"},"아직 세부 일자를 고른 프로그램이 없습니다."),
+        without.length ? el("div",{class:"mini",style:"margin-top:6px"}, "세부 일자 미입력: " + without.map(p=>p.name).join(", ")) : null));
+  }
+}
+// 연간 일정 카드만 인쇄(A4 한 장)
+function printYear(){
+  // 카드를 복사해 인쇄 전용 영역에 넣고, 나머지 화면은 인쇄에서 뺍니다(빈 쪽이 생기지 않도록)
+  const area = el("div",{id:"printArea"}, el("div",{class:"ptitle"},"아이모두 문화소풍 · 프로그램 운영 가능 일자"), document.getElementById("avCard").cloneNode(true));
+  document.getElementById("printArea")?.remove(); document.body.append(area);
+  document.body.classList.add("print-av");
+  const done = () => { document.body.classList.remove("print-av"); area.remove(); window.removeEventListener("afterprint", done); };
+  window.addEventListener("afterprint", done);
+  setTimeout(()=>{ window.print(); setTimeout(done, 500); }, 50);
 }
 function exportPlan(){
   const ps = orderedPlans();
