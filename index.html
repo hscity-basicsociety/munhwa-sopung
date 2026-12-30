@@ -94,6 +94,39 @@ main{max-width:1600px;margin:0 auto;padding:20px 24px 60px}
 .grid2>.card{margin-bottom:0}
 #upCard{display:flex;flex-direction:column}
 #upCard .upmore{margin-top:auto;padding-top:10px;text-align:right}
+.uph{display:flex;align-items:flex-start;justify-content:space-between;gap:8px}
+.uph h3{flex:1;min-width:0}
+.upseg{flex:0 0 auto;margin-top:-2px}
+.upseg button{padding:4px 12px;font-size:13px}
+.upbar{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:8px}
+.upm{font-size:15px;color:var(--navy);min-width:92px;text-align:center}
+.ugrid{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));border-top:1px solid var(--line);border-left:1px solid var(--line)}
+.uw{text-align:center;font-size:12px;font-weight:700;color:var(--muted);background:#f4f6fb;padding:4px 0;border-right:1px solid var(--line);border-bottom:1px solid var(--line)}
+.uw.sun,.ucd.sun{color:#c8372a}.uw.sat,.ucd.sat{color:#2563eb}
+.uc{min-height:66px;border-right:1px solid var(--line);border-bottom:1px solid var(--line);padding:3px;display:flex;flex-direction:column;gap:2px;min-width:0}
+.uc.blank{background:#fafbfd}
+.uc.has{cursor:pointer}
+.uc.has:hover{background:#f7f9fd}
+.uc.past .ucd{opacity:.55}
+.uc.today{box-shadow:inset 0 0 0 2px var(--accent)}
+.uc.sel{background:var(--pri-l)}
+.ucd{font-size:12px;font-weight:700;display:flex;justify-content:space-between}
+.ucn{font-size:10.5px;color:var(--muted);font-weight:400}
+.ucp{font-size:11px;background:#e3ebf8;color:var(--navy);border-left:3px solid var(--navy);border-radius:3px;padding:1px 4px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;cursor:pointer}
+.ucp.done{background:#eef0f3;color:#667085;border-left-color:#98a2b3}
+.ucp:hover{filter:brightness(.95)}
+.uct{font-weight:700}
+.ucmore{font-size:10.5px;color:var(--muted);padding-left:2px}
+.uplegend{display:flex;gap:10px;align-items:center;margin-top:6px;flex-wrap:wrap}
+.uplegend i{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:4px;vertical-align:-1px}
+.uplegend .lp{background:#e3ebf8;border-left:3px solid var(--navy)}
+.uplegend .ld{background:#eef0f3;border-left:3px solid #98a2b3}
+.updl{margin-top:10px;border:1px solid var(--line);border-radius:8px;padding:8px 10px;background:#fbfcff}
+.updh{font-weight:700;color:var(--navy);margin-bottom:4px}
+.updr{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:6px 0;border-top:1px solid #eef1f6;cursor:pointer;font-size:13px}
+.updr:hover{background:#f4f7fc}
+.updr .tm{min-width:92px;color:var(--muted)}
+.updr .udc{flex:1;min-width:120px}
 .grid3{display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:16px}
 .grid3>.card{margin-bottom:0}
 
@@ -577,6 +610,10 @@ input.numin{text-align:right;font-variant-numeric:tabular-nums}
   .avc{min-height:56px;padding:2px}
   .avp{font-size:9.5px;padding:0 3px}
   .avrow{flex-wrap:wrap}
+  .uc{min-height:52px;padding:2px}
+  .ucp{font-size:9.5px;padding:0 2px;border-left-width:2px}
+  .ucp .uct{display:none}
+  .updr .tm{min-width:0}
   .dcp{width:100%}
   .dcpbtn{max-width:none;width:100%}
   .dcppop{position:fixed;left:12px;right:12px;top:110px;width:auto;max-width:none}
@@ -955,7 +992,7 @@ function demoData(){
    ========================================================= */
 const S = {
   schedules:[], budget_plan:[], expenses:[], options:[],
-  user:null, tab:"summary", view:"list", calMonth:null,
+  user:null, tab:"summary", view:"list", calMonth:null, upView:"list", upMonth:null, upDay:null,
   f:{month:"",region:"",inst:"",status:"",q:"",dc:""},
   ef:{cat:"",status:""},
   loaded:false
@@ -1798,13 +1835,65 @@ function render(){
   if(S.tab==="summary") fitUpcoming();
   window.scrollTo(0, keepY);
 }
+// 요약 탭 '다가오는 일정' 달력 보기: 한 달 달력 + ‹ › 이동, 날짜를 누르면 아래에 그날 일정
+function upcomingCalCard(act, upAll, seg){
+  const t = todayStr();
+  if(!S.upMonth) S.upMonth = ((upAll[0] && upAll[0].date) || t).slice(0,7);
+  const [y,m] = S.upMonth.split("-").map(Number);
+  const first = new Date(y, m-1, 1), days = new Date(y, m, 0).getDate();
+  const move = d => { const n = new Date(y, m-1+d, 1); S.upMonth = n.getFullYear()+"-"+pad(n.getMonth()+1); S.upDay = null; render(); };
+  const inMonth = act.filter(s=>(s.date||"").startsWith(S.upMonth)).sort(bySchedule);
+  const plan = inMonth.filter(s=>s.status==="예정").length, done = inMonth.length - plan;
+  if(S.upDay && !S.upDay.startsWith(S.upMonth)) S.upDay = null;
+  const cells = [];
+  for(let i=0;i<first.getDay();i++) cells.push(el("div",{class:"uc blank"}));
+  for(let d=1; d<=days; d++){
+    const ds = `${S.upMonth}-${pad(d)}`, w = new Date(y, m-1, d).getDay(), list = inMonth.filter(s=>s.date===ds);
+    cells.push(el("div",{class:"uc"+(list.length?" has":"")+(ds===t?" today":"")+(ds===S.upDay?" sel":"")+(ds<t?" past":""),
+      onclick: list.length ? ()=>{ S.upDay = S.upDay===ds ? null : ds; render(); } : null},
+      el("div",{class:"ucd"+(w===0?" sun":w===6?" sat":"")}, d, list.length>1 ? el("span",{class:"ucn"}, list.length+"건") : null),
+      list.slice(0,2).map(s=>el("div",{class:"ucp"+(s.status==="완료"?" done":""),title:`${timeLabel(s.start_time,s.end_time)} ${s.program||""} · ${dcLabel(s)}`,
+        onclick:e=>{ e.stopPropagation(); showScheduleDetail(s); }}, el("span",{class:"uct"}, hm(s.start_time)), " ", s.program||"")),
+      list.length>2 ? el("div",{class:"ucmore"}, `+${list.length-2}건`) : null));
+  }
+  const dayList = S.upDay ? inMonth.filter(s=>s.date===S.upDay) : [];
+  return el("div",{class:"card",id:"upCard"},
+    el("div",{class:"uph"}, el("h3",null,"다가오는 일정", el("span",{class:"sub",id:"upSub"},"달력 · 일정을 누르면 상세 보기")), seg),
+    el("div",{class:"upbar"},
+      el("button",{class:"btn sm",onclick:()=>move(-1)},"‹"),
+      el("b",{class:"upm"}, `${y}년 ${m}월`),
+      el("button",{class:"btn sm",onclick:()=>move(1)},"›"),
+      el("span",{class:"mini"}, inMonth.length ? `이 달 ${inMonth.length}건 (예정 ${plan} · 완료 ${done})` : "이 달 일정 없음"),
+      el("div",{class:"spacer"}),
+      S.upMonth!==t.slice(0,7) ? el("button",{class:"btn sm",onclick:()=>{ S.upMonth=t.slice(0,7); S.upDay=null; render(); }},"이번 달") : null,
+      upAll.length && S.upMonth!==upAll[0].date.slice(0,7) ? el("button",{class:"btn sm",onclick:()=>{ S.upMonth=upAll[0].date.slice(0,7); S.upDay=null; render(); }},"다음 일정 달로") : null),
+    el("div",{class:"ugrid"}, DOW.map((w,i)=>el("div",{class:"uw"+(i===0?" sun":i===6?" sat":"")},w)), cells),
+    el("div",{class:"uplegend mini"}, el("span",null, el("i",{class:"lp"}),"예정"), el("span",null, el("i",{class:"ld"}),"완료"), "· 취소 제외 · 날짜를 누르면 그날 일정이 아래에 나옵니다"),
+    S.upDay ? el("div",{class:"updl"},
+      el("div",{class:"updh"}, dateLabel(S.upDay), el("span",{class:"mini"}, ` ${dayList.length}건`)),
+      dayList.map(s=>el("div",{class:"updr",title:"누르면 상세 보기",onclick:()=>showScheduleDetail(s)},
+        el("span",{class:"tm"}, timeLabel(s.start_time,s.end_time)),
+        el("b",null, s.program||""), s.place ? el("span",{class:"mini"}, s.place) : null,
+        el("span",{class:"udc"}, regionDots(s), " ", dcLabel(s,2)),
+        el("span",{class:"num"}, (s.children||0)+"명"), chip(s.status||"예정")))) : null,
+    el("div",{class:"upmore"},
+      el("button",{class:"btn sm",onclick:()=>{ S.tab="schedule"; S.view="cal"; S.calMonth=S.upMonth; S.calDay=null; render(); window.scrollTo(0,0); }},"일정 탭 달력에서 보기")));
+}
 // 요약 탭: '다가오는 일정'을 옆 '프로그램별 운영 현황' 카드 높이에 맞춰 들어가는 만큼 보여 줌
 function fitUpcoming(){
   const up = document.getElementById("upCard"), pc = document.getElementById("progCard");
   if(!up || !pc) return;
   const MIN = 7;
+  up.style.minHeight = ""; pc.style.minHeight = "";
+  if(S.upView==="cal"){   // 달력 보기: 건수 조절 없이 두 상자의 아래 끝선만 맞춤
+    const a = up.getBoundingClientRect(), b = pc.getBoundingClientRect();
+    if(Math.abs(a.top - b.top) < 2 && a.left !== b.left){
+      if(up.offsetHeight < pc.offsetHeight) up.style.minHeight = pc.offsetHeight + "px";
+      else pc.style.minHeight = up.offsetHeight + "px";
+    }
+    return;
+  }
   const rows = [...up.querySelectorAll("tbody tr")];
-  up.style.minHeight = "";
   rows.forEach((r,i)=>{ r.style.display = i < MIN ? "" : "none"; });
   const a = up.getBoundingClientRect(), b = pc.getBoundingClientRect();
   const side = Math.abs(a.top - b.top) < 2 && a.left !== b.left;     // 좌우로 나란히 있을 때만 맞춤 (휴대폰은 7건)
@@ -1908,8 +1997,11 @@ function viewSummary(){
   // 옆 '프로그램별 운영 현황' 카드 높이에 들어가는 만큼만 보여 줌 (최소 7건)
   const upAll = act.filter(s=>s.status==="예정" && s.date>=t).sort(bySchedule);
   const up = upAll.slice(0,30);
-  const upCard = el("div",{class:"card",id:"upCard"},
-    el("h3",null,"다가오는 일정", el("span",{class:"sub",id:"upSub"},`예정 ${upAll.length}건 · 누르면 상세 보기`)),
+  const upSeg = el("div",{class:"seg upseg"},
+    el("button",{class:S.upView!=="cal"?"on":null,onclick:()=>{ S.upView="list"; render(); }},"목록"),
+    el("button",{class:S.upView==="cal"?"on":null,onclick:()=>{ S.upView="cal"; render(); }},"달력"));
+  const upCard = S.upView==="cal" ? upcomingCalCard(act, upAll, upSeg) : el("div",{class:"card",id:"upCard"},
+    el("div",{class:"uph"}, el("h3",null,"다가오는 일정", el("span",{class:"sub",id:"upSub"},`예정 ${upAll.length}건 · 누르면 상세 보기`)), upSeg),
     up.length ? el("div",{class:"tbl-wrap"}, el("table",null,
       el("thead",null, el("tr",null, ["날짜","시간","프로그램·장소","참여","인원"].map((h,i)=>el("th",{class:i===4?"num":null},h)))),
       el("tbody",null, up.map(s=>el("tr",{style:"cursor:pointer",title:"누르면 상세 보기",onclick:()=>showScheduleDetail(s)},
